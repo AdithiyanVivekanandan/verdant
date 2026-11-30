@@ -1,0 +1,438 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@variant dark (&:where(.dark, .dark *));
+
+/*
+ * Verdant Design System
+ * Character: calm, exact, grounded (warm stone/oat neutrals + botanical green accent)
+ * Spacing: 4px grid | Motion: cubic-bezier(0.22, 1, 0.36, 1)
+ */
+
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-display: var(--font-serif);
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Unslop Warm Ivory & Field-Journal Ramp (Light - High Outdoor Sunlight Contrast) */
+  --bg-deep: #EFECE4;
+  --bg-page: #F7F5EE;
+  --bg-card: #FFFEFA;
+  --bg-raised: #EFECE3;
+  --border-hairline: rgba(24, 28, 24, 0.11);
+  --border-strong: rgba(24, 28, 24, 0.20);
+
+  --text-primary: #171B17;
+  --text-secondary: #373E37;
+  --text-muted: #4A524A;
+
+  /* Botanical Forest Accent */
+  --accent: #184E3B;
+  --accent-hover: #113B2C;
+  --accent-contrast: #FFFFFF;
+  --accent-fg: #FFFFFF;
+  --accent-soft: #E5F1EA;
+
+  /* Semantic Status (toned to sit inside the ramp) */
+  --status-healthy: #16794B;
+  --status-healthy-soft: #EAF5EE;
+  --status-ok-bg: #EAF5EE;
+  --status-ok-text: #16794B;
+  --status-warning: #B45309;
+  --status-warning-soft: #FEF6E7;
+  --status-warn-bg: #FEF6E7;
+  --status-warn-text: #B45309;
+  --status-critical: #C82829;
+  --status-critical-soft: #FDF0F0;
+  --status-danger-bg: #FDF0F0;
+  --status-danger-text: #C82829;
+  --status-neutral-bg: #EFEDE6;
+  --status-neutral-text: #4D534D;
+  --status-info: #1D689C;
+  --status-info-soft: #EDF5FA;
+
+  /* Depth & Motion */
+  --shadow-card: 0 1px 2px rgba(24, 26, 24, 0.04);
+  --shadow-float: 0 8px 24px rgba(24, 26, 24, 0.08);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Unslop Layered Graphite-Slate Ramp (Dark) */
+  --bg-deep: #101211;
+  --bg-page: #151816;
+  --bg-card: #1C201D;
+  --bg-raised: #252A26;
+  --border-hairline: rgba(236, 238, 235, 0.09);
+  --border-strong: rgba(236, 238, 235, 0.16);
+
+  --text-primary: #F1F3EF;
+  --text-secondary: #C2C9C3;
+  --text-muted: #9CA69D;
+
+  --accent: #7CC49E;
+  --accent-hover: #94D1B0;
+  --accent-contrast: #101E16;
+  --accent-fg: #101E16;
+  --accent-soft: rgba(124, 196, 158, 0.14);
+
+  --status-healthy: #57C58B;
+  --status-healthy-soft: rgba(87, 197, 139, 0.13);
+  --status-ok-bg: rgba(87, 197, 139, 0.14);
+  --status-ok-text: #6ED49C;
+  --status-warning: #E5A94C;
+  --status-warning-soft: rgba(229, 169, 76, 0.14);
+  --status-warn-bg: rgba(229, 169, 76, 0.15);
+  --status-warn-text: #E9B664;
+  --status-critical: #EE7A72;
+  --status-critical-soft: rgba(238, 122, 114, 0.14);
+  --status-danger-bg: rgba(238, 122, 114, 0.15);
+  --status-danger-text: #F08D86;
+  --status-neutral-bg: #252A26;
+  --status-neutral-text: #A6AEA7;
+  --status-info: #78B4E0;
+  --status-info-soft: rgba(120, 180, 224, 0.14);
+
+  --shadow-card: none;
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-x: clip;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+:lang(hi) .font-editorial,
+:lang(kn) .font-editorial {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: clamp(1.625rem, 4vw, 2.05rem);
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+h2 {
+  font-size: 1.125rem;
+  line-height: 1.3;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+h3 {
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+h4 {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 500;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+p {
+  margin: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared semantic surface primitives wrapped in @layer components so Tailwind utilities can override cleanly */
+@layer components {
+  .v-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 14px;
+    box-shadow: var(--shadow-card);
+    transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+  }
+
+  .v-panel {
+    background-color: var(--bg-raised);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+  }
+
+  .v-press {
+    transition: transform 120ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+
+  .v-press:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .v-settle {
+    animation: v-settle 240ms var(--ease-out) both;
+  }
+
+  @keyframes v-settle {
+    from {
+      opacity: 0.01;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .v-input {
+    display: block;
+    width: 100%;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    color: var(--text-primary);
+    transition: border-color 140ms var(--ease-out);
+  }
+
+  .v-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .v-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    padding: 0.625rem 1rem;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: nowrap;
+    background-color: var(--accent);
+    color: var(--accent-fg);
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out), transform 120ms var(--ease-out);
+  }
+
+  .v-btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+  }
+
+  .v-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .v-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    padding: 0.625rem 1rem;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: nowrap;
+    background-color: var(--bg-raised);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 120ms var(--ease-out);
+  }
+
+  .v-btn-secondary:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
+
+  .v-btn-secondary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .v-btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.4375rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: nowrap;
+    background-color: transparent;
+    color: var(--text-secondary);
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
+  }
+
+  .v-btn-ghost:hover:not(:disabled) {
+    background-color: var(--bg-raised);
+    color: var(--text-primary);
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button, a, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  font-family: inherit;
+}
+
+@media (max-width: 767px) {
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Prevent automatic viewport zoom when focusing inputs on iOS Safari */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* Assistant Markdown & Mathematical Expression Styling */
+.assistant-markdown {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.assistant-markdown p {
+  margin-bottom: 0.5rem;
+}
+
+.assistant-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.assistant-markdown strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.assistant-markdown h1,
+.assistant-markdown h2,
+.assistant-markdown h3,
+.assistant-markdown h4 {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.assistant-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-top: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.assistant-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-top: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.assistant-markdown li {
+  margin-bottom: 0.25rem;
+}
+
+.assistant-markdown code {
+  background-color: var(--bg-raised);
+  padding: 0.15rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+}
+
+.assistant-markdown pre {
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-hairline);
+  padding: 0.75rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.5rem 0;
+}
+
+.assistant-markdown .katex-display-wrapper {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background-color: var(--bg-raised);
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

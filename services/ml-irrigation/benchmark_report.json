@@ -1,0 +1,172 @@
+{
+  "generated_at": "2026-11-29T18:38:38.126274+00:00",
+  "dataset_hash": "6f6a6ad000fa8299",
+  "feature_schema_version": "v2.0",
+  "total_samples": 13815,
+  "train_samples": 9673,
+  "test_samples": 3836,
+  "purge_gap_hours": 24,
+  "benchmarks": [
+    {
+      "model": "PersistenceBaseline",
+      "family": "baseline",
+      "moisture_mae_pp": 3.067,
+      "moisture_rmse_pp": 5.741,
+      "moisture_r2": 0.7504,
+      "irrigation_mae_mm": 1.756,
+      "irrigation_rmse_mm": 3.673,
+      "irrigation_r2": -0.239,
+      "train_time_s": 0.0,
+      "inference_ms_per_sample": 8e-05,
+      "artifact_size_kb": 0.0
+    },
+    {
+      "model": "MovingAverageBaseline",
+      "family": "baseline",
+      "moisture_mae_pp": 3.431,
+      "moisture_rmse_pp": 5.591,
+      "moisture_r2": 0.7633,
+      "irrigation_mae_mm": 1.756,
+      "irrigation_rmse_mm": 3.673,
+      "irrigation_r2": -0.239,
+      "train_time_s": 0.0,
+      "inference_ms_per_sample": 7e-05,
+      "artifact_size_kb": 0.0
+    },
+    {
+      "model": "FAO56WaterBalance",
+      "family": "physics_baseline",
+      "moisture_mae_pp": 3.388,
+      "moisture_rmse_pp": 5.8,
+      "moisture_r2": 0.7452,
+      "irrigation_mae_mm": 0.002,
+      "irrigation_rmse_mm": 0.003,
+      "irrigation_r2": 1.0,
+      "train_time_s": 0.0,
+      "inference_ms_per_sample": 3e-05,
+      "artifact_size_kb": 0.0
+    },
+    {
+      "model": "RidgeLinear",
+      "family": "linear_baseline",
+      "moisture_mae_pp": 3.26,
+      "moisture_rmse_pp": 5.099,
+      "moisture_r2": 0.8031,
+      "irrigation_mae_mm": 1.341,
+      "irrigation_rmse_mm": 1.971,
+      "irrigation_r2": 0.6432,
+      "train_time_s": 0.037,
+      "inference_ms_per_sample": 0.0008,
+      "artifact_size_kb": 2.6
+    },
+    {
+      "model": "RandomForest",
+      "family": "tabular_ensemble",
+      "moisture_mae_pp": 3.669,
+      "moisture_rmse_pp": 5.714,
+      "moisture_r2": 0.7527,
+      "irrigation_mae_mm": 0.345,
+      "irrigation_rmse_mm": 1.275,
+      "irrigation_r2": 0.8506,
+      "train_time_s": 1.319,
+      "inference_ms_per_sample": 0.01357,
+      "artifact_size_kb": 5038.2
+    },
+    {
+      "model": "HistGradientBoosting",
+      "family": "tabular_gbdt",
+      "moisture_mae_pp": 3.685,
+      "moisture_rmse_pp": 5.831,
+      "moisture_r2": 0.7425,
+      "irrigation_mae_mm": 0.361,
+      "irrigation_rmse_mm": 1.3,
+      "irrigation_r2": 0.8449,
+      "train_time_s": 0.641,
+      "inference_ms_per_sample": 0.00311,
+      "artifact_size_kb": 488.2
+    },
+    {
+      "model": "GradientBoosting",
+      "family": "tabular_gbdt",
+      "moisture_mae_pp": 3.405,
+      "moisture_rmse_pp": 5.603,
+      "moisture_r2": 0.7623,
+      "irrigation_mae_mm": 0.331,
+      "irrigation_rmse_mm": 1.007,
+      "irrigation_r2": 0.9068,
+      "train_time_s": 10.566,
+      "inference_ms_per_sample": 0.00227,
+      "artifact_size_kb": 184.6
+    },
+    {
+      "model": "PyTorchLSTM",
+      "family": "neural_sequence",
+      "moisture_mae_pp": 3.97,
+      "moisture_rmse_pp": 6.538,
+      "moisture_r2": 0.6733,
+      "irrigation_mae_mm": 2.119,
+      "irrigation_rmse_mm": 2.93,
+      "irrigation_r2": 0.182,
+      "train_time_s": 3.31,
+      "inference_ms_per_sample": 0.00332,
+      "artifact_size_kb": 74.4
+    },
+    {
+      "model": "PyTorchGRU",
+      "family": "neural_sequence",
+      "moisture_mae_pp": 4.05,
+      "moisture_rmse_pp": 6.11,
+      "moisture_r2": 0.7147,
+      "irrigation_mae_mm": 0.99,
+      "irrigation_rmse_mm": 1.993,
+      "irrigation_r2": 0.6216,
+      "train_time_s": 5.199,
+      "inference_ms_per_sample": 0.00581,
+      "artifact_size_kb": 58.4
+    }
+  ],
+  "horizon_demand_mae_mm": {
+    "demand_6h_mm": 0.013,
+    "demand_12h_mm": 0.016,
+    "demand_24h_mm": 0.379,
+    "demand_48h_mm": 1.035
+  },
+  "timing_classifier": {
+    "accuracy": 0.9095,
+    "weighted_f1": 0.9065
+  },
+  "leave_one_sector_out": {
+    "sector_1_tomato_open_field": {
+      "samples": 1500,
+      "moisture_mae_pp": 10.919,
+      "persistence_moisture_mae_pp": 9.037,
+      "irrigation_mae_mm": 0.936
+    },
+    "sector_2_tomato_open_field": {
+      "samples": 447,
+      "moisture_mae_pp": 7.721,
+      "persistence_moisture_mae_pp": 7.03,
+      "irrigation_mae_mm": 1.158
+    },
+    "sector_3_tomato_pots": {
+      "samples": 217,
+      "moisture_mae_pp": 14.139,
+      "persistence_moisture_mae_pp": 6.276,
+      "irrigation_mae_mm": 0.988
+    },
+    "sector_4_zucchini": {
+      "samples": 6430,
+      "moisture_mae_pp": 12.416,
+      "persistence_moisture_mae_pp": 3.155,
+      "irrigation_mae_mm": 0.515
+    },
+    "sector_5_blueberry": {
+      "samples": 5221,
+      "moisture_mae_pp": 8.707,
+      "persistence_moisture_mae_pp": 3.32,
+      "irrigation_mae_mm": 1.17
+    }
+  },
+  "promoted_production_run_id": "1d6c62a6-46a",
+  "promoted_primary_model": "GradientBoosting"
+}

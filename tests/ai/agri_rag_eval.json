@@ -1,0 +1,82 @@
+[
+  {
+    "id": "rag-01",
+    "query": "How much standing water depth does lowland transplanted rice need during tillering?",
+    "crop": "Rice",
+    "region": "Tamil Nadu",
+    "expected_slugs": ["rice-tn-water-awd"],
+    "expected_source_org": "TNAU Agritech Portal"
+  },
+  {
+    "id": "rag-02",
+    "query": "Spindle shaped grey leaf spots on rice leaves in humid weather",
+    "crop": "Rice",
+    "region": "Tamil Nadu",
+    "expected_slugs": ["rice-tn-blast-ipm"],
+    "expected_source_org": "TNAU Agritech Portal"
+  },
+  {
+    "id": "rag-03",
+    "query": "Water soaked leaf margin stripes drying straw yellow on paddy",
+    "crop": "Rice",
+    "region": "India",
+    "expected_slugs": ["rice-bacterial-leaf-blight"],
+    "expected_source_org": "CABI PlantwisePlus"
+  },
+  {
+    "id": "rag-04",
+    "query": "What is the FAO-56 Kc crop coefficient and soil moisture target for tomato?",
+    "crop": "Tomato",
+    "region": "Tamil Nadu",
+    "expected_slugs": ["tomato-irrigation-fao56"],
+    "expected_source_org": "FAO"
+  },
+  {
+    "id": "rag-05",
+    "query": "Concentric brown target rings on lower older tomato leaves",
+    "crop": "Tomato",
+    "region": "India",
+    "expected_slugs": ["tomato-early-late-blight"],
+    "expected_source_org": "CABI PlantwisePlus"
+  },
+  {
+    "id": "rag-06",
+    "query": "Black cotton soil drainage and bollworm monitoring",
+    "crop": "Cotton",
+    "region": "Tamil Nadu",
+    "expected_slugs": ["cotton-tn-black-soil-management"],
+    "expected_source_org": "TNAU Agritech Portal"
+  },
+  {
+    "id": "rag-07",
+    "query": "Finger millet protective irrigation during flowering in red soil Karnataka",
+    "crop": "Ragi",
+    "region": "Karnataka",
+    "expected_slugs": ["ragi-karnataka-dryland-pop"],
+    "expected_source_org": "UAS Bangalore / Karnataka Dept. of Agriculture"
+  },
+  {
+    "id": "rag-08",
+    "query": "How do you convert nitrogen and phosphorus dose into urea and DAP bags?",
+    "crop": "",
+    "region": "India",
+    "expected_slugs": ["soil-health-card-ph-ec-npk-conversion"],
+    "expected_source_org": "Department of Agriculture & Farmers Welfare, Govt. of India"
+  },
+  {
+    "id": "rag-09",
+    "query": "What crop should I plant after rice harvest in Tamil Nadu?",
+    "crop": "Rice",
+    "region": "Tamil Nadu",
+    "expected_slugs": ["crop-rotation-paddy-pulse-sustainability"],
+    "expected_source_org": "TNAU Agritech Portal"
+  },
+  {
+    "id": "rag-10",
+    "query": "Safe wind speed and rain window before foliar spray",
+    "crop": "",
+    "region": "India",
+    "expected_slugs": ["agricultural-spray-weather-safety"],
+    "expected_source_org": "CABI PlantwisePlus"
+  }
+]

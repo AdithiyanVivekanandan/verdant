@@ -1,0 +1,52 @@
+services:
+  ml-irrigation:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    environment:
+      APP_ENV: production
+      ML_SERVICE_PORT: "8005"
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN}"
+    ports:
+      - "8005:8005"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    depends_on:
+      - ml-irrigation
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      PORT: "8004"
+      DATABASE_URL: "${DATABASE_URL}"
+      SUPABASE_URL: "${SUPABASE_URL}"
+      SUPABASE_JWT_SECRET: "${SUPABASE_JWT_SECRET}"
+      SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY}"
+      ML_SERVICE_URL: "http://ml-irrigation:8005"
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN}"
+      OPENWEATHERMAP_API_KEY: "${OPENWEATHERMAP_API_KEY:-}"
+      TOMORROWIO_API_KEY: "${TOMORROWIO_API_KEY:-}"
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173}"
+    ports:
+      - "8004:8004"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"

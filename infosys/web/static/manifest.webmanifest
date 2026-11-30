@@ -1,0 +1,25 @@
+{
+  "name": "Verdant — Farming Intelligence",
+  "short_name": "Verdant",
+  "description": "Plain-language irrigation guidance, local rainfall forecasts, and soil moisture tracking for your fields.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F5EE",
+  "theme_color": "#184E3B",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

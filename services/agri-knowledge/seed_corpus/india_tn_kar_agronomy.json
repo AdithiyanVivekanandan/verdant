@@ -1,0 +1,381 @@
+{
+  "sources": [
+    {
+      "source_org": "FAO",
+      "title": "Crop Evapotranspiration — Guidelines for Computing Crop Water Requirements (FAO Irrigation and Drainage Paper 56)",
+      "license_status": "FAO_OPEN",
+      "region": "Global / India",
+      "url": "https://www.fao.org/3/X0490E/x0490e00.htm",
+      "published_at": "1998-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    },
+    {
+      "source_org": "TNAU Agritech Portal",
+      "title": "Tamil Nadu Agricultural University Crop Production & Protection Guides",
+      "license_status": "TNAU_AGRITECH_ATTRIBUTION",
+      "region": "Tamil Nadu",
+      "url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction.html",
+      "published_at": "2024-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    },
+    {
+      "source_org": "ICAR",
+      "title": "ICAR Package of Practices, Soil Health Card & Integrated Pest/Nutrient Management Manuals",
+      "license_status": "ICAR_PUBLIC_EXTENSION",
+      "region": "India",
+      "url": "https://icar.org.in/",
+      "published_at": "2024-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    },
+    {
+      "source_org": "UAS Bangalore / Karnataka Dept. of Agriculture",
+      "title": "Package of Practices for High Yielding Crops (Karnataka Dryland & Irrigated Zones)",
+      "license_status": "STATE_AG_UNIV_EXTENSION",
+      "region": "Karnataka",
+      "url": "https://raitamitra.karnataka.gov.in/",
+      "published_at": "2024-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    },
+    {
+      "source_org": "Department of Agriculture & Farmers Welfare, Govt. of India",
+      "title": "Soil Health Card, PM-KISAN, PMFBY & Per Drop More Crop Public Portals",
+      "license_status": "GOVT_INDIA_PUBLIC_PORTAL",
+      "region": "India",
+      "url": "https://soilhealth.dac.gov.in/",
+      "published_at": "2025-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    },
+    {
+      "source_org": "CABI PlantwisePlus",
+      "title": "PlantwisePlus Open Pest & Disease Fact Sheets",
+      "license_status": "CABI_OPEN_ACCESS",
+      "region": "South Asia / India",
+      "url": "https://plantwiseplusknowledgebank.org/",
+      "published_at": "2024-01-01",
+      "verified_at": "2026-11-29T00:00:00Z"
+    }
+  ],
+  "records": [
+    {
+      "record_slug": "rice-tn-water-awd",
+      "domain": "irrigation_science",
+      "crop": "Rice",
+      "region": "Tamil Nadu",
+      "soil_type": "Clay Loam / Loamy soil",
+      "climate": "Tropical wet & semi-arid",
+      "growth_stage": "Tillering to Panicle Initiation",
+      "source_org": "TNAU Agritech Portal",
+      "source_title": "Tamil Nadu Agricultural University Crop Production & Protection Guides",
+      "source_url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction.html",
+      "license_status": "TNAU_AGRITECH_ATTRIBUTION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Transplanted lowland paddy requires shallow standing water (2.0 to 5.0 cm) during active tillering, panicle initiation, and flowering rather than deep continuous flooding. Under Alternate Wetting and Drying (AWD) during vegetative stages, re-irrigate when perched water level drops ~5 cm below soil surface; avoid moisture stress completely during panicle initiation and flowering.",
+      "recommended_practices": [
+        "Maintain 2-5 cm water depth after seedling establishment and drain 10 days before harvest for uniform grain maturity.",
+        "Do not apply upland deficit scheduling rules directly to flooded paddy without accounting for seepage and percolation losses."
+      ],
+      "limitations": [
+        "AWD drainage intervals depend on field percolation rates and bund integrity; sandy soils drain too fast for prolonged drying."
+      ],
+      "extra": {
+        "water_requirements": "1100-1350 mm seasonal total (varies by duration and soil percolation)",
+        "critical_stages": ["Active tillering", "Panicle initiation", "Flowering"]
+      }
+    },
+    {
+      "record_slug": "rice-tn-blast-ipm",
+      "domain": "plant_pathology",
+      "crop": "Rice",
+      "region": "Tamil Nadu",
+      "growth_stage": "Tillering to Heading",
+      "source_org": "TNAU Agritech Portal",
+      "source_title": "Tamil Nadu Agricultural University Crop Production & Protection Guides",
+      "source_url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction.html",
+      "license_status": "TNAU_AGRITECH_ATTRIBUTION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Rice Leaf and Neck Blast (Magnaporthe oryzae) presents as spindle-shaped lesions with grey centers and brown margins on leaves, favored by high relative humidity (>90%), prolonged leaf wetness, cool nights, and excessive nitrogen fertilizer.",
+      "recommended_practices": [
+        "Avoid excess split urea application and keep bunds free of weed hosts.",
+        "Use resistant varieties and seed treatment before nursery sowing; inspect lower leaves early morning after dew.",
+        "Consult a local agricultural extension officer for registered label-approved fungicide selection and dosage if neck blast risk appears."
+      ],
+      "limitations": [
+        "Leaf spots can resemble brown spot or narrow brown leaf spot; inspect neck/node symptoms carefully."
+      ]
+    },
+    {
+      "record_slug": "rice-bacterial-leaf-blight",
+      "domain": "plant_pathology",
+      "crop": "Rice",
+      "region": "India",
+      "growth_stage": "Tillering to Booting",
+      "source_org": "CABI PlantwisePlus",
+      "source_title": "PlantwisePlus Open Pest & Disease Fact Sheets",
+      "source_url": "https://plantwiseplusknowledgebank.org/",
+      "license_status": "CABI_OPEN_ACCESS",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Bacterial Leaf Blight (Xanthomonas oryzae pv. oryzae) causes water-soaked stripes along leaf margins that turn yellow to straw-colored and dry out, often spreading rapidly during high winds, rain storms, and over-fertilized dense canopies.",
+      "recommended_practices": [
+        "Drain standing water temporarily if severe infection begins spreading and withhold excess nitrogen top-dressing.",
+        "Avoid clipping seedling tips before transplanting as wounds invite bacterial entry."
+      ],
+      "limitations": [
+        "Copper/antibiotic recommendations vary by state registration; verify approved label locally."
+      ]
+    },
+    {
+      "record_slug": "tomato-irrigation-fao56",
+      "domain": "irrigation_science",
+      "crop": "Tomato",
+      "region": "Tamil Nadu / Karnataka",
+      "soil_type": "Loamy soil / Red soil",
+      "growth_stage": "Flowering and Fruit Set",
+      "source_org": "FAO",
+      "source_title": "Crop Evapotranspiration — Guidelines for Computing Crop Water Requirements (FAO Irrigation and Drainage Paper 56)",
+      "source_url": "https://www.fao.org/3/X0490E/x0490e00.htm",
+      "license_status": "FAO_OPEN",
+      "confidence_quality": "peer_reviewed",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "FAO-56 lists Tomato crop coefficients (Kc) of 0.60 initial, 1.15 mid-season, and 0.80 late-season, with maximum root depth ~0.7-1.0 m and depletion fraction p = 0.40 of total available water (TAW). Flowering and fruit enlargement are highly sensitive to moisture swings; alternating severe dry-down and sudden heavy irrigation triggers blossom-end rot and fruit cracking.",
+      "recommended_practices": [
+        "Keep volumetric soil moisture consistently within the moderate-moist band (~40-65% in loamy soil) via regular light drip or furrow irrigation.",
+        "Water early morning (6:00-8:00 AM) to reduce evaporative loss and avoid evening leaf wetness."
+      ],
+      "limitations": [
+        "Adjust frequency dynamically based on soil texture: sandy soils hold less available water than loamy or clay loam soils."
+      ]
+    },
+    {
+      "record_slug": "tomato-early-late-blight",
+      "domain": "plant_pathology",
+      "crop": "Tomato",
+      "region": "South Asia / India",
+      "growth_stage": "Vegetative to Fruiting",
+      "source_org": "CABI PlantwisePlus",
+      "source_title": "PlantwisePlus Open Pest & Disease Fact Sheets",
+      "source_url": "https://plantwiseplusknowledgebank.org/",
+      "license_status": "CABI_OPEN_ACCESS",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Tomato Early Blight (Alternaria solani) forms concentric target-ring brown lesions on older lower leaves first, whereas Late Blight (Phytophthora infestans) causes rapid irregular water-soaked dark patches on leaves and stems with white mold underneath during cool, humid, rainy spells.",
+      "recommended_practices": [
+        "Remove heavily infected lower leaves cleanly, stake plants for airflow, and switch from overhead watering to basal/drip irrigation.",
+        "Mulch soil surface to prevent soil-splash spores onto lower foliage."
+      ],
+      "limitations": [
+        "Laboratory or field extension confirmation helps distinguish viral leaf curl and magnesium deficiency from fungal blights."
+      ]
+    },
+    {
+      "record_slug": "cotton-tn-black-soil-management",
+      "domain": "crop_encyclopedia",
+      "crop": "Cotton",
+      "region": "Tamil Nadu",
+      "soil_type": "Black soil / Red soil",
+      "growth_stage": "Vegetative to Boll Development",
+      "source_org": "TNAU Agritech Portal",
+      "source_title": "Tamil Nadu Agricultural University Crop Production & Protection Guides",
+      "source_url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction.html",
+      "license_status": "TNAU_AGRITECH_ATTRIBUTION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Cotton thrives on deep well-drained black cotton soils (Vertisols) and red sandy loams with soil pH 6.0-8.0. It is highly sensitive to waterlogging during seedling and flowering phases; flowering and early boll development are the critical moisture periods.",
+      "recommended_practices": [
+        "Provide drainage furrows in heavy black soils prior to monsoon showers to prevent root hypoxia and square shedding.",
+        "Monitor pink bollworm traps and sucking pests (jassids/whiteflies) weekly before crossing economic threshold levels."
+      ],
+      "limitations": [
+        "Excess vegetative growth from surplus irrigation and urea delays boll opening."
+      ]
+    },
+    {
+      "record_slug": "sugarcane-drip-irrigation-redrot",
+      "domain": "crop_encyclopedia",
+      "crop": "Sugarcane",
+      "region": "Tamil Nadu / Karnataka",
+      "growth_stage": "Formative / Tillering",
+      "source_org": "ICAR",
+      "source_title": "ICAR Package of Practices, Soil Health Card & Integrated Pest/Nutrient Management Manuals",
+      "source_url": "https://icar.org.in/",
+      "license_status": "ICAR_PUBLIC_EXTENSION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Sugarcane's formative phase (45 to 120 days after planting) accounts for maximum tillering and requires reliable moisture and split nitrogen/potassium nutrition. Subsurface or inline drip fertigation improves water use efficiency significantly compared to flood furrow irrigation.",
+      "recommended_practices": [
+        "Trash-mulch alternate furrows to conserve soil moisture and suppress weeds.",
+        "Select disease-free setts and avoid ratoon from Red Rot affected fields."
+      ],
+      "limitations": [
+        "Withhold irrigation 15-20 days before harvest to support sucrose accumulation."
+      ]
+    },
+    {
+      "record_slug": "ragi-karnataka-dryland-pop",
+      "domain": "crop_encyclopedia",
+      "crop": "Ragi",
+      "region": "Karnataka",
+      "soil_type": "Red soil / Loamy soil",
+      "growth_stage": "Flowering and Grain Filling",
+      "source_org": "UAS Bangalore / Karnataka Dept. of Agriculture",
+      "source_title": "Package of Practices for High Yielding Crops (Karnataka Dryland & Irrigated Zones)",
+      "source_url": "https://raitamitra.karnataka.gov.in/",
+      "license_status": "STATE_AG_UNIV_EXTENSION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Finger millet (Ragi) is well adapted to red sandy loam soils in Southern Karnataka under rainfed conditions, tolerating short dry spells during vegetative growth. However, protective irrigation during panicle emergence, flowering, and grain-filling dramatically protects final grain weight.",
+      "recommended_practices": [
+        "Conserve rainwater via compartment bunding or conservation furrows between rows.",
+        "Scout for Finger Millet Blast (Pyricularia grisea) on neck and finger panicles during humid weather."
+      ],
+      "limitations": [
+        "Water stagnation in poorly drained depressions reduces root vigor."
+      ]
+    },
+    {
+      "record_slug": "maize-cri-tasseling-faw",
+      "domain": "pest_management",
+      "crop": "Maize",
+      "region": "India",
+      "growth_stage": "Knee-high and Tasseling",
+      "source_org": "ICAR",
+      "source_title": "ICAR Package of Practices, Soil Health Card & Integrated Pest/Nutrient Management Manuals",
+      "source_url": "https://icar.org.in/",
+      "license_status": "ICAR_PUBLIC_EXTENSION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Maize exhibits peak sensitivity to moisture deficit during knee-high (V6), tasseling, silking, and early grain-fill stages. Fall Armyworm (Spodoptera frugiperda) shows ragged windowpane leaf feeding and wet frass inside the central whorl.",
+      "recommended_practices": [
+        "Apply protective irrigation before tasseling if top 30 cm root zone moisture drops below readily available water.",
+        "Intercrop Maize with Cowpea or legumes to harbor natural predators and diversify nitrogen recovery."
+      ],
+      "limitations": [
+        "Heavy rain at tasseling can lodge tall stands on shallow soils."
+      ]
+    },
+    {
+      "record_slug": "soil-physics-texture-moisture-bands",
+      "domain": "soil_science",
+      "crop": "",
+      "region": "India",
+      "soil_type": "All soils",
+      "source_org": "FAO",
+      "source_title": "Crop Evapotranspiration — Guidelines for Computing Crop Water Requirements (FAO Irrigation and Drainage Paper 56)",
+      "source_url": "https://www.fao.org/3/X0490E/x0490e00.htm",
+      "license_status": "FAO_OPEN",
+      "confidence_quality": "peer_reviewed",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Soil volumetric water capacity depends sharply on texture: Sandy soils hold lower field capacity (~15-20% VWC, wilting point ~5-8%), Loamy soils hold balanced reserves (~30-35% FC, ~12-14% PWP), and Black/Clay soils hold higher total water (~38-42% FC, ~17-20% PWP) with slower infiltration rates (5-6 mm/hr).",
+      "recommended_practices": [
+        "Always interpret volumetric sensor percentage against the field's soil texture rather than applying a single universal percentage cutoff.",
+        "Check sensor placement depth and probe contact in cracking black clay soils after dry spells, because soil shrinkage creates air gaps."
+      ],
+      "limitations": [
+        "Soil salinity (high EC) elevates apparent permittivity on uncalibrated capacitive sensors."
+      ]
+    },
+    {
+      "record_slug": "soil-health-card-ph-ec-npk-conversion",
+      "domain": "fertilizer_management",
+      "crop": "",
+      "region": "India",
+      "soil_type": "All soils",
+      "source_org": "Department of Agriculture & Farmers Welfare, Govt. of India",
+      "source_title": "Soil Health Card, PM-KISAN, PMFBY & Per Drop More Crop Public Portals",
+      "source_url": "https://soilhealth.dac.gov.in/",
+      "license_status": "GOVT_INDIA_PUBLIC_PORTAL",
+      "confidence_quality": "government_advisory",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Most food and vegetable crops perform best at neutral soil pH (6.5-7.5) and low electrical conductivity (EC < 1.0 dS/m). Fertilizer dose calculations must distinguish elemental nutrients (N, P2O5, K2O kg/ha) from commercial product weight: Urea supplies 46% N (factor 2.17x N), DAP supplies 18% N and 46% P2O5, and MOP supplies 60% K2O (factor 1.67x K2O).",
+      "recommended_practices": [
+        "Compute phosphorus requirement from DAP first, then subtract DAP's 18% nitrogen contribution before calculating remaining Urea needed.",
+        "Remediate acidic soils (pH < 5.5) with agricultural lime and sodic/alkaline soils with gypsum + organic matter based on lab soil-test gypsum requirement."
+      ],
+      "limitations": [
+        "Do not guess micronutrient (Zinc, Boron, Iron) sprays without Soil Health Card or visible leaf diagnosis confirmation."
+      ]
+    },
+    {
+      "record_slug": "crop-rotation-paddy-pulse-sustainability",
+      "domain": "regional_practices",
+      "crop": "Rice / Pulses",
+      "region": "Tamil Nadu",
+      "growth_stage": "Post-harvest sequence",
+      "source_org": "TNAU Agritech Portal",
+      "source_title": "Tamil Nadu Agricultural University Crop Production & Protection Guides",
+      "source_url": "https://agritech.tnau.ac.in/agriculture/agri_cropproduction.html",
+      "license_status": "TNAU_AGRITECH_ATTRIBUTION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Following paddy harvest with short-duration rice-fallow pulses (Blackgram or Greengram, ~65-75 days) utilizes residual subsoil moisture, restores biological soil nitrogen via Rhizobium nodulation, breaks continuous rice pest cycles, and delivers low-input secondary income.",
+      "recommended_practices": [
+        "Sow relay/zero-till blackgram into waxy moist soil 7-10 days prior to paddy harvest or immediately after harvest before topsoil crusts."
+      ],
+      "limitations": [
+        "Requires timely drainage if unseasonal heavy rain occurs during early pulse germination."
+      ]
+    },
+    {
+      "record_slug": "post-harvest-grain-moisture-storage",
+      "domain": "post_harvest_management",
+      "crop": "Rice / Maize / Ragi",
+      "region": "India",
+      "growth_stage": "Harvest & Storage",
+      "source_org": "ICAR",
+      "source_title": "ICAR Package of Practices, Soil Health Card & Integrated Pest/Nutrient Management Manuals",
+      "source_url": "https://icar.org.in/",
+      "license_status": "ICAR_PUBLIC_EXTENSION",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Safe medium-term grain storage requires drying paddy below 13% grain moisture and pulses/maize below 11-12% moisture to inhibit storage fungi, aflatoxins, and weevil multiplication.",
+      "recommended_practices": [
+        "Store dried grain in hermetic bags or clean elevated dunnage away from damp walls.",
+        "Keep harvested grain covered from evening dew and unexpected pre-monsoon showers during threshing yard drying."
+      ],
+      "limitations": [
+        "Avoid stacking hot sun-dried sacks directly against masonry without cooling."
+      ]
+    },
+    {
+      "record_slug": "india-farmer-schemes-pmkisan-pmfby-pdmc",
+      "domain": "government_schemes",
+      "crop": "",
+      "region": "India",
+      "source_org": "Department of Agriculture & Farmers Welfare, Govt. of India",
+      "source_title": "Soil Health Card, PM-KISAN, PMFBY & Per Drop More Crop Public Portals",
+      "source_url": "https://soilhealth.dac.gov.in/",
+      "license_status": "GOVT_INDIA_PUBLIC_PORTAL",
+      "confidence_quality": "government_advisory",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Major central agricultural support schemes include PM-KISAN (income support for eligible landholding farmers), Pradhan Mantri Fasal Bima Yojana (PMFBY weather/yield risk crop insurance before sowing cut-offs), Per Drop More Crop (drip/sprinkler micro-irrigation capital subsidy), and Soil Health Card soil-testing advisories.",
+      "recommended_practices": [
+        "Verify current seasonal enrollment deadlines and state subsidy percentages directly through local Krishi Vigyan Kendra (KVK) or state agriculture portals."
+      ],
+      "limitations": [
+        "Eligibility rules, cutoff dates, and subsidy slabs change by season and state notification."
+      ]
+    },
+    {
+      "record_slug": "agricultural-spray-weather-safety",
+      "domain": "agricultural_safety",
+      "crop": "",
+      "region": "India",
+      "source_org": "CABI PlantwisePlus",
+      "source_title": "PlantwisePlus Open Pest & Disease Fact Sheets",
+      "source_url": "https://plantwiseplusknowledgebank.org/",
+      "license_status": "CABI_OPEN_ACCESS",
+      "confidence_quality": "extension_manual",
+      "last_verified_at": "2026-11-29T00:00:00Z",
+      "supporting_evidence": "Foliar sprays are ineffective and drift-hazardous when wind speed exceeds ~10-12 km/h (~3 m/s) or when rainfall occurs within 3-4 hours of application. Always wear protective gloves, eye shield, long sleeves, and follow registered pre-harvest waiting periods.",
+      "recommended_practices": [
+        "Check local 24h wind and rain forecast before mixing tank sprays.",
+        "Spray during calm morning or late-afternoon hours to protect pollinators and avoid leaf scorch."
+      ],
+      "limitations": [
+        "Always check national/state insecticide board registration before purchasing crop-protection products."
+      ]
+    }
+  ]
+}

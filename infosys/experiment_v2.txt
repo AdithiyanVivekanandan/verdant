@@ -1,0 +1,52 @@
+ horizon_h             test       model    n    mae  skill
+         6 time>=2025-05-15 persistence  624  7.330  0.000
+         6 time>=2025-05-15       ridge  624  6.083  0.170
+         6 time>=2025-05-15     xgboost  624  6.485  0.115
+         6 time>=2025-06-15 persistence 1773  8.168  0.000
+         6 time>=2025-06-15       ridge 1773  6.654  0.185
+         6 time>=2025-06-15     xgboost 1773  7.209  0.117
+         6 time>=2025-07-15 persistence 5114  5.195  0.000
+         6 time>=2025-07-15       ridge 5114  4.778  0.080
+         6 time>=2025-07-15     xgboost 5114  4.370  0.159
+         6  unseen_sector_1 persistence 1239 10.185  0.000
+         6  unseen_sector_1       ridge 1239  8.428  0.172
+         6  unseen_sector_1     xgboost 1239  7.920  0.222
+         6  unseen_sector_4 persistence 6508  4.573  0.000
+         6  unseen_sector_4       ridge 6508  7.622 -0.667
+         6  unseen_sector_4     xgboost 6508  5.365 -0.173
+         6  unseen_sector_5 persistence 5216  6.520  0.000
+         6  unseen_sector_5       ridge 5216  7.329 -0.124
+         6  unseen_sector_5     xgboost 5216  6.842 -0.049
+        12 time>=2025-05-15 persistence  330 10.046  0.000
+        12 time>=2025-05-15       ridge  330  8.591  0.145
+        12 time>=2025-05-15     xgboost  330  8.100  0.194
+        12 time>=2025-06-15 persistence  716  9.837  0.000
+        12 time>=2025-06-15       ridge  716  7.111  0.277
+        12 time>=2025-06-15     xgboost  716  7.005  0.288
+        12 time>=2025-07-15 persistence 4828  7.839  0.000
+        12 time>=2025-07-15       ridge 4828  5.066  0.354
+        12 time>=2025-07-15     xgboost 4828  4.336  0.447
+        12  unseen_sector_1 persistence  574 11.438  0.000
+        12  unseen_sector_1       ridge  574  8.258  0.278
+        12  unseen_sector_1     xgboost  574  7.858  0.313
+        12  unseen_sector_4 persistence 5907  5.832  0.000
+        12  unseen_sector_4       ridge 5907  8.550 -0.466
+        12  unseen_sector_4     xgboost 5907  6.073 -0.041
+        12  unseen_sector_5 persistence 4115 10.750  0.000
+        12  unseen_sector_5       ridge 4115  7.256  0.325
+        12  unseen_sector_5     xgboost 4115  6.661  0.380
+
+Mean skill vs persistence (positive = better), by horizon and model:
+                    mean    min    max
+horizon_h model                       
+6         ridge   -0.030 -0.667  0.185
+          xgboost  0.065 -0.173  0.222
+12        ridge    0.152 -0.466  0.354
+          xgboost  0.263 -0.041  0.447
+
+Share of tests where the model beat persistence:
+horizon_h  model  
+6          ridge      0.67
+           xgboost    0.67
+12         ridge      0.83
+           xgboost    0.83

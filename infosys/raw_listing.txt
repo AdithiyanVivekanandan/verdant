@@ -1,0 +1,21 @@
+/home/r1phun73r/Documents/College-year-3/internship/dataset/Soil Moisture, Irrigation Actuator and Weather Dat/01_raw_data:
+total 8.0K
+drwxr-xr-x 2 r1phun73r r1phun73r 4.0K Dec 14  1901 raw_irrigation_actuators
+drwxr-xr-x 2 r1phun73r r1phun73r 4.0K Dec 14  1901 raw_sensor
+
+/home/r1phun73r/Documents/College-year-3/internship/dataset/Soil Moisture, Irrigation Actuator and Weather Dat/01_raw_data/raw_irrigation_actuators:
+total 378M
+-rw-r--r-- 1 r1phun73r r1phun73r 134M Sep 18 21:45 raw_actuators.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 244M Sep 18 21:45 raw_measurements.csv
+-rw-r--r-- 1 r1phun73r r1phun73r  606 Sep 18 21:45 raw_nominal_flow_rates.csv
+
+/home/r1phun73r/Documents/College-year-3/internship/dataset/Soil Moisture, Irrigation Actuator and Weather Dat/01_raw_data/raw_sensor:
+total 50M
+-rw-r--r-- 1 r1phun73r r1phun73r  26M Sep 18 21:45 MEASUREMENT_all.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 3.7M Sep 18 21:45 MEASUREMENT_ce.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 7.8M Sep 18 21:45 MEASUREMENT_ph.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 990K Sep 18 21:45 MEASUREMENT_ste.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 4.3M Sep 18 21:45 MEASUREMENT_sti.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 991K Sep 18 21:45 MEASUREMENT_sue.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 4.3M Sep 18 21:45 MEASUREMENT_sui.csv
+-rw-r--r-- 1 r1phun73r r1phun73r 2.7M Sep 18 21:45 MEASUREMENT_sut.csv

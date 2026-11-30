@@ -1,0 +1,68 @@
+{
+  "evaluated_at": "2026-11-29T16:26:21.039786+00:00",
+  "total_active_samples": 17173,
+  "train_samples": 5690,
+  "test_samples": 11379,
+  "chronological": {
+    "persistence": {
+      "mae_pp": 3.2082,
+      "rmse_pp": 5.2147
+    },
+    "ridge": {
+      "mae_pp": 4.098,
+      "rmse_pp": 5.3358,
+      "skill_vs_persistence": -0.2774
+    },
+    "random_forest": {
+      "mae_pp": 4.564,
+      "rmse_pp": 6.1534,
+      "skill_vs_persistence": -0.4226
+    },
+    "hist_gbm": {
+      "mae_pp": 3.8176,
+      "rmse_pp": 5.1212,
+      "skill_vs_persistence": -0.19
+    }
+  },
+  "leave_one_sector_out": {
+    "sector_1_tomato_open_field": {
+      "samples": 1978,
+      "persistence_mae_pp": 8.8135,
+      "hist_gbm_mae_pp": 7.6373,
+      "skill_vs_persistence": 0.1335
+    },
+    "sector_2_tomato_open_field": {
+      "samples": 1111,
+      "persistence_mae_pp": 6.5441,
+      "hist_gbm_mae_pp": 6.8911,
+      "skill_vs_persistence": -0.053
+    },
+    "sector_3_tomato_pots": {
+      "samples": 372,
+      "persistence_mae_pp": 6.09,
+      "hist_gbm_mae_pp": 11.7901,
+      "skill_vs_persistence": -0.936
+    },
+    "sector_4_zucchini": {
+      "samples": 7245,
+      "persistence_mae_pp": 3.4032,
+      "hist_gbm_mae_pp": 5.3988,
+      "skill_vs_persistence": -0.5864
+    },
+    "sector_5_blueberry": {
+      "samples": 6467,
+      "persistence_mae_pp": 3.5165,
+      "hist_gbm_mae_pp": 5.4019,
+      "skill_vs_persistence": -0.5362
+    }
+  },
+  "best_candidate": "hist_gbm",
+  "best_chronological_skill": -0.19,
+  "worst_loso_skill": -0.936,
+  "promotion_gate": {
+    "require_overall_beats_persistence": true,
+    "require_all_held_out_crops_beat_persistence": true,
+    "promoted": false,
+    "active_production_fallback": "persistence + fao56_penman_monteith"
+  }
+}
