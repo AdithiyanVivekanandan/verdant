@@ -1,0 +1,46 @@
+name: Verdant CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infosys/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go test -count=1 ./...
+      - run: go build -o ./server ./cmd/server
+
+  python-vision-and-ml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow numpy pandas scikit-learn torch joblib starlette httpx pytest
+      - run: python3 -m unittest discover -s services/vision -p "test_*.py" -v
+      - run: python3 -m unittest discover -s services/ml-irrigation -p "test_*.py" -v
+      - run: python3 tests/ai/eval_500.py
+
+  sveltekit-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infosys/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build

@@ -1,0 +1,55 @@
+{
+  "dataset": {
+    "doi": "10.17632/c837v6p8ph.2",
+    "licence": "CC BY 4.0",
+    "site": "Arnesano, Lecce, Italy (40.349N, 18.082E)",
+    "period": "2025-02-09 to 2025-09-27",
+    "crops": [
+      "blueberry",
+      "tomato_open_field",
+      "tomato_pots",
+      "zucchini"
+    ],
+    "cite": "Adamo, Colizzi, Dimauro, Guerriero, Lomonte. Mendeley Data V2. doi:10.17632/c837v6p8ph.2"
+  },
+  "files_used_sha256": {
+    "dataset_zone_1.csv": "994ae706bf45d83bccfbc77c97977bccf44f7bef939d468d9c1458c680ed2bd3",
+    "dataset_zone_1_preprocessed.csv": "e3c8ce709e89d1a7944bfbcfc0120a2f0166b4198cdf390efad659fd3acb9a89",
+    "dataset_zone_2.csv": "28cb63167aa3648a8b360fe33c8bcf2d54e42b33454557b4cb47ead541d0c4e5",
+    "dataset_zone_2_preprocessed.csv": "7436f9d1b03da0dd4a76cf2005e9ded38881d88d6b85c7f20cf7a3dc561ee5ac",
+    "dataset_zone_3.csv": "a8d198e01256660f8b43603d2df829382345c640a1d1da497f638a232c612372",
+    "dataset_zone_3_preprocessed.csv": "cc8b6e1e1609f5c749e0e3d05a4b5b237fc4cc79f38e1035d564ea3aabe09424",
+    "dataset_zone_4.csv": "503952454fec2358eb99470ea74e3d7971ddb5d047b6257dbb16f96ad3d41cae",
+    "dataset_zone_4_preprocessed.csv": "166d58fbf442a0656621923c5c47c8495a4a19ad362be9daa0b83ccbfaa3ebfe",
+    "dataset_zone_5.csv": "c632e23027bee549e55b84d326cd27577ab92b0cf6265f3dfb5549f225e2c37c",
+    "dataset_zone_5_preprocessed.csv": "305260f0d48a121a1f145fba772a2546df950af0aa8c74c87f526ecc3dc91f4e"
+  },
+  "samples_per_sector": {
+    "1": 7407,
+    "2": 9238,
+    "3": 372,
+    "4": 10204,
+    "5": 9316
+  },
+  "total_samples": 36537,
+  "excluded_columns": [
+    "ec",
+    "ph (impossible values survive in zones 3 and 5)",
+    "target_point_24h / target_mean_24h / water_vol_to_24h / real_moisture_delta (row-counted or forward-looking)"
+  ],
+  "target": "moisture(t+24h) - moisture(t), per-sector normalised, rebuilt on the complete 10-min grid",
+  "seed": 42,
+  "device": "cpu",
+  "python": "3.14.9",
+  "packages": {
+    "pandas": "3.1.1",
+    "numpy": "2.5.5",
+    "sklearn": "1.9.1"
+  },
+  "limitations": [
+    "One farm in Italy, one season, drip irrigation; transfer to Indian conditions is unproven.",
+    "Irrigation timing follows a threshold controller, so irrigation-decision labels reflect the controller's rule.",
+    "Weather is ERA5 reanalysis, not on-site measurement; no forecast error is represented.",
+    "Sector 3 probe failed in late June; it has far fewer samples."
+  ]
+}

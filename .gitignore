@@ -1,41 +1,36 @@
-# Secrets and local environment files. Keep safe templates in Git.
+# Dataset (large local data)
+dataset/
+
+# Secrets and local environment files (keep .env.example templates)
 .env
 .env.*
 !.env.example
 !**/.env.example
 
-# Python environments, bytecode, and tooling caches.
-__pycache__/
-*.py[cod]
-*$py.class
+# Dependencies and virtual environments
+node_modules/
+**/node_modules/
 .venv/
 venv/
 env/
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+*$py.class
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
 .coverage.*
 htmlcov/
-
-# Test sources and test-only configuration (excluded by request).
-**/tests/
-test_*.py
-*_test.py
-*.test.ts
-*.test.tsx
-*.spec.ts
-*.spec.tsx
-pytest.ini
-
-# Python build and package output.
 build/
 dist/
 *.egg-info/
 
-# Node, Next.js, and frontend build output.
-node_modules/
+# Frontend / SvelteKit / Next.js build outputs
 .next/
+.svelte-kit/
 out/
 .turbo/
 coverage/
@@ -44,14 +39,18 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Local model artifacts and PostgreSQL files.
-backend/app/ml/artifacts/
+# Compiled binaries
+infosys/api/server
+
+# Local databases and keys
 *.sqlite
 *.sqlite3
 *.db
-pg.log
+*.pem
+*.key
+*.p12
 
-# Editor, OS, and temporary files.
+# Editor, OS, and temporary files
 .idea/
 .vscode/
 *.swp
@@ -63,62 +62,11 @@ Thumbs.db
 *.tmp
 *.temp
 
-# Local agent/session configuration and conversation snapshots.
-.opencode/
-opencode.json
-session-*.md
-# AI agents and local agent configuration
-.agents/
+# Local agent/session configuration
 .agent/
+.agents/
+.impeccable/
 .opencode/
-**/.agents/
-**/.agent/
 **/.opencode/
 opencode.json
 session-*.md
-
-# Demo seed scripts
-backend/seed.py
-
-# Local environment and secrets
-.env
-.env.*
-!.env.example
-!**/.env.example
-
-# Python environments and caches
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Frontend dependencies and builds
-node_modules/
-.next/
-out/
-.turbo/
-coverage/
-
-# Generated ML artifacts
-backend/app/ml/artifacts/
-
-# Local databases
-*.sqlite
-*.sqlite3
-*.db
-
-# Private keys
-*.pem
-*.key
-*.p12
-
-# Editor and temporary files
-.idea/
-.vscode/
-.DS_Store
-*.log
-*.tmp
-frontend/skills-lock.json

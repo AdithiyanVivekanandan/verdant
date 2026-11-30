@@ -1,0 +1,98 @@
+{
+  "arch": "efficientnet_b0",
+  "img_size": 224,
+  "num_classes": 22,
+  "train_samples": 15306,
+  "val_samples": 3784,
+  "best_val_acc": 0.9852,
+  "datasets": [
+    "Project-AgML/rice_leaf_disease_classification_india",
+    "Project-AgML/tomato_leaf_disease",
+    "Project-AgML/blackgram_plant_leaf_disease_classification",
+    "Project-AgML/bean_disease_classification_uganda"
+  ],
+  "class_counts_train": {
+    "2": 850,
+    "12": 850,
+    "11": 850,
+    "18": 850,
+    "1": 850,
+    "19": 850,
+    "15": 850,
+    "7": 190,
+    "21": 850,
+    "13": 850,
+    "3": 196,
+    "17": 850,
+    "20": 850,
+    "9": 850,
+    "14": 850,
+    "16": 850,
+    "0": 850,
+    "10": 850,
+    "8": 850,
+    "5": 129,
+    "4": 188,
+    "6": 153
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 1.039,
+      "val_acc": 0.9553,
+      "val_top3": 0.9989,
+      "seconds": 57.0
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6847,
+      "val_acc": 0.9614,
+      "val_top3": 0.9995,
+      "seconds": 43.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6219,
+      "val_acc": 0.9781,
+      "val_top3": 0.9995,
+      "seconds": 42.8
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.5979,
+      "val_acc": 0.9799,
+      "val_top3": 0.9997,
+      "seconds": 42.7
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.5772,
+      "val_acc": 0.9815,
+      "val_top3": 0.9997,
+      "seconds": 45.7
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.5654,
+      "val_acc": 0.9836,
+      "val_top3": 0.9995,
+      "seconds": 47.7
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.5574,
+      "val_acc": 0.9852,
+      "val_top3": 0.9995,
+      "seconds": 52.8
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.5522,
+      "val_acc": 0.9852,
+      "val_top3": 0.9995,
+      "seconds": 52.9
+    }
+  ],
+  "total_seconds": 1341.8,
+  "model_path": "/home/r1phun73r/Documents/College-year-3/internship/services/vision/artifacts/plant_pathology_model.pt"
+}

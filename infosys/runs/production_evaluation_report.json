@@ -1,0 +1,106 @@
+{
+  "run_id": "f21d0f60e042481e9712445069f1a1f5",
+  "version": "20261122T193906Z",
+  "winner": "xgboost",
+  "results": {
+    "chronological": {
+      "persistence": {
+        "mae": 3.2082,
+        "rmse": 5.2147
+      },
+      "ridge": {
+        "mae": 4.1018,
+        "rmse": 5.3368,
+        "skill": -0.2785
+      },
+      "fao56_balance": {
+        "mae": 4.7403,
+        "rmse": 6.1207,
+        "skill": -0.4776
+      },
+      "random_forest": {
+        "mae": 4.4492,
+        "rmse": 5.8601,
+        "skill": -0.3868
+      },
+      "xgboost": {
+        "mae": 3.8362,
+        "rmse": 5.1911,
+        "skill": -0.1957
+      },
+      "pytorch_lstm": {
+        "mae": 3.8252,
+        "rmse": 5.4708,
+        "skill": -0.1923
+      }
+    },
+    "leave_one_sector_out": {
+      "held_out_sector_1": {
+        "crop": "tomato_open_field",
+        "persistence_mae": 8.8135,
+        "xgboost_mae": 7.7295,
+        "skill": 0.123
+      },
+      "held_out_sector_2": {
+        "crop": "tomato_open_field",
+        "persistence_mae": 6.5441,
+        "xgboost_mae": 6.923,
+        "skill": -0.0579
+      },
+      "held_out_sector_4": {
+        "crop": "zucchini",
+        "persistence_mae": 3.4032,
+        "xgboost_mae": 5.8704,
+        "skill": -0.725
+      },
+      "held_out_sector_5": {
+        "crop": "blueberry",
+        "persistence_mae": 3.5165,
+        "xgboost_mae": 5.7506,
+        "skill": -0.6353
+      }
+    }
+  },
+  "audit": {
+    "raw_counts": {
+      "sector_1": 33259,
+      "sector_2": 33259,
+      "sector_3": 33259,
+      "sector_4": 33259,
+      "sector_5": 33259
+    },
+    "active_counts": {
+      "sector_1": 1978,
+      "sector_2": 1111,
+      "sector_3": 372,
+      "sector_4": 7245,
+      "sector_5": 6467
+    },
+    "dropped_flatline_samples": {
+      "sector_1": 5429,
+      "sector_2": 8127,
+      "sector_3": 0,
+      "sector_4": 2959,
+      "sector_5": 2849
+    },
+    "missing_probe_samples": {
+      "sector_1": 23728,
+      "sector_2": 21330,
+      "sector_3": 32141,
+      "sector_4": 20583,
+      "sector_5": 21445
+    },
+    "checksums": {
+      "dataset_zone_1.csv": "994ae706bf45d83bccfbc77c97977bccf44f7bef939d468d9c1458c680ed2bd3",
+      "dataset_zone_1_preprocessed.csv": "e3c8ce709e89d1a7944bfbcfc0120a2f0166b4198cdf390efad659fd3acb9a89",
+      "dataset_zone_2.csv": "28cb63167aa3648a8b360fe33c8bcf2d54e42b33454557b4cb47ead541d0c4e5",
+      "dataset_zone_2_preprocessed.csv": "7436f9d1b03da0dd4a76cf2005e9ded38881d88d6b85c7f20cf7a3dc561ee5ac",
+      "dataset_zone_3.csv": "a8d198e01256660f8b43603d2df829382345c640a1d1da497f638a232c612372",
+      "dataset_zone_3_preprocessed.csv": "cc8b6e1e1609f5c749e0e3d05a4b5b237fc4cc79f38e1035d564ea3aabe09424",
+      "dataset_zone_4.csv": "503952454fec2358eb99470ea74e3d7971ddb5d047b6257dbb16f96ad3d41cae",
+      "dataset_zone_4_preprocessed.csv": "166d58fbf442a0656621923c5c47c8495a4a19ad362be9daa0b83ccbfaa3ebfe",
+      "dataset_zone_5.csv": "c632e23027bee549e55b84d326cd27577ab92b0cf6265f3dfb5549f225e2c37c",
+      "dataset_zone_5_preprocessed.csv": "305260f0d48a121a1f145fba772a2546df950af0aa8c74c87f526ecc3dc91f4e"
+    }
+  }
+}

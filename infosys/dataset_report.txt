@@ -1,0 +1,583 @@
+=== FOLDER TREE ===
+irrigation_events/final_irrigation_events.csv  (0.1 MB)
+irrigation_events/sector_statistics_report.csv  (0.0 MB)
+merged/dataset_zone_1.csv  (4.6 MB)
+merged/dataset_zone_2.csv  (4.6 MB)
+merged/dataset_zone_3.csv  (4.6 MB)
+merged/dataset_zone_4.csv  (4.6 MB)
+merged/dataset_zone_5.csv  (4.6 MB)
+preprocessed/dataset_zone_1_preprocessed.csv  (1.7 MB)
+preprocessed/dataset_zone_2_preprocessed.csv  (2.1 MB)
+preprocessed/dataset_zone_3_preprocessed.csv  (0.2 MB)
+preprocessed/dataset_zone_4_preprocessed.csv  (2.2 MB)
+preprocessed/dataset_zone_5_preprocessed.csv  (2.1 MB)
+
+=== CSV FILES ===
+
+--- irrigation_events/final_irrigation_events.csv ---
+shape: (789, 8)
+columns / dtype / nulls:
+  sector                                   int64      nulls=0
+  start                                    str        nulls=0
+  end                                      str        nulls=0
+  initial_humidity                         int64      nulls=0
+  final_humidity                           int64      nulls=0
+  stop_reason                              str        nulls=0
+  type                                     str        nulls=0
+  duration_hours                           float64    nulls=0
+head:
+   sector                start                  end  initial_humidity  final_humidity             stop_reason                 type  duration_hours
+0       1  2025-02-22 06:01:00  2025-02-22 06:16:00                28              28     fertigation_timeout          fertigation            0.25
+1       1  2025-03-04 16:32:00  2025-03-04 18:00:00                46              46        time_restriction  standard_irrigation            1.47
+2       1  2025-03-10 15:58:00  2025-03-10 16:33:00                44              41  physical_valve_closure  standard_irrigation            0.58
+numeric min/max:
+                   min     max
+sector            1.00    5.00
+initial_humidity  6.00  717.00
+final_humidity    6.00  717.00
+duration_hours    0.25    9.53
+
+--- irrigation_events/sector_statistics_report.csv ---
+shape: (5, 12)
+columns / dtype / nulls:
+  sector                                   int64      nulls=0
+  total_events                             int64      nulls=0
+  total_irrigation                         int64      nulls=0
+  total_fertigation                        int64      nulls=0
+  irrigation_optimal_start                 int64      nulls=0
+  irrigation_optimal_start_percent         float64    nulls=0
+  fertigation_optimal_start                int64      nulls=0
+  fertigation_optimal_start_percent        float64    nulls=0
+  events_longer_2h                         int64      nulls=0
+  percent_longer_2h                        float64    nulls=0
+  events_longer_5h                         int64      nulls=0
+  percent_longer_5h                        float64    nulls=0
+head:
+   sector  total_events  total_irrigation  total_fertigation  irrigation_optimal_start  irrigation_optimal_start_percent  fertigation_optimal_start  fertigation_optimal_start_percent  events_longer_2h  percent_longer_2h  events_longer_5h  percent_longer_5h
+0       1            87                45                 42                        28                          62.22                            17                          40.48                    24              27.59                 0               0.00
+1       2           195               131                 64                        86                          65.65                            29                          45.31                    53              27.18                 5               2.56
+2       3            72                 8                 64                         2                          25.00                            12                          18.75                     7               9.72                 0               0.00
+numeric min/max:
+                                     min     max
+sector                              1.00    5.00
+total_events                       72.00  289.00
+total_irrigation                    8.00  197.00
+total_fertigation                  42.00   95.00
+irrigation_optimal_start            2.00   86.00
+irrigation_optimal_start_percent    5.88   65.65
+fertigation_optimal_start          11.00   50.00
+fertigation_optimal_start_percent  11.58   54.35
+events_longer_2h                    7.00   82.00
+percent_longer_2h                   6.85   28.37
+events_longer_5h                    0.00    5.00
+percent_longer_5h                   0.00    2.56
+
+--- merged/dataset_zone_1.csv ---
+shape: (33259, 18)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  outside_temperature                      float64    nulls=31174
+  inside_temperature                       float64    nulls=24316
+  outside_humidity                         float64    nulls=31167
+  inside_humidity                          float64    nulls=24317
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=18177
+  ph                                       float64    nulls=5701
+  soil_moisture                            float64    nulls=22516
+  irrigation_duration_minutes              int64      nulls=0
+  liters_total                             float64    nulls=0
+head:
+                    ts  outside_temperature  inside_temperature  outside_humidity  inside_humidity  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm  ec  ph  soil_moisture  irrigation_duration_minutes  liters_total
+0  2025-02-09 00:00:00                  NaN                 NaN               NaN              NaN        5.7775              91.0           0.0       1025.785000            5.960000                0.0                7.670000                10.785000 NaN NaN            NaN                            0           0.0
+1  2025-02-09 00:10:00                  NaN                 NaN               NaN              NaN        5.7275              91.0           0.0       1025.751667            6.093333                0.0                7.603333                10.751667 NaN NaN            NaN                            0           0.0
+2  2025-02-09 00:20:00                  NaN                 NaN               NaN              NaN        5.6775              91.0           0.0       1025.718333            6.226667                0.0                7.536667                10.718333 NaN NaN            NaN                            0           0.0
+numeric min/max:
+                                    min          max
+outside_temperature           14.955556    42.800000
+inside_temperature            11.900000    51.250000
+outside_humidity              29.033333    90.811111
+inside_humidity               20.400000    97.170000
+weather_temp                   0.800000    41.285000
+weather_humidity              12.000000   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             996.109167  1029.490833
+weather_wind_speed             0.018333    41.817500
+weather_radiation              0.000000   813.325000
+soil_temperature_0-7cm         2.818333    45.247500
+soil_temperature_7-18cm        7.207500    33.300000
+ec                             0.000000   707.000000
+ph                             1.800000     8.300000
+soil_moisture                -47.000000    84.000000
+irrigation_duration_minutes    0.000000    10.000000
+liters_total                   0.000000    11.000000
+
+--- merged/dataset_zone_2.csv ---
+shape: (33259, 18)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  outside_temperature                      float64    nulls=31174
+  inside_temperature                       float64    nulls=24316
+  outside_humidity                         float64    nulls=31167
+  inside_humidity                          float64    nulls=24317
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=19169
+  ph                                       float64    nulls=5699
+  soil_moisture                            float64    nulls=22784
+  irrigation_duration_minutes              int64      nulls=0
+  liters_total                             float64    nulls=0
+head:
+                    ts  outside_temperature  inside_temperature  outside_humidity  inside_humidity  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm  ec  ph  soil_moisture  irrigation_duration_minutes  liters_total
+0  2025-02-09 00:00:00                  NaN                 NaN               NaN              NaN        5.7775              91.0           0.0       1025.785000            5.960000                0.0                7.670000                10.785000 NaN NaN            NaN                            0           0.0
+1  2025-02-09 00:10:00                  NaN                 NaN               NaN              NaN        5.7275              91.0           0.0       1025.751667            6.093333                0.0                7.603333                10.751667 NaN NaN            NaN                            0           0.0
+2  2025-02-09 00:20:00                  NaN                 NaN               NaN              NaN        5.6775              91.0           0.0       1025.718333            6.226667                0.0                7.536667                10.718333 NaN NaN            NaN                            0           0.0
+numeric min/max:
+                                    min          max
+outside_temperature           14.955556    42.800000
+inside_temperature            11.900000    51.250000
+outside_humidity              29.033333    90.811111
+inside_humidity               20.400000    97.170000
+weather_temp                   0.800000    41.285000
+weather_humidity              12.000000   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             996.109167  1029.490833
+weather_wind_speed             0.018333    41.817500
+weather_radiation              0.000000   813.325000
+soil_temperature_0-7cm         2.818333    45.247500
+soil_temperature_7-18cm        7.207500    33.300000
+ec                             0.000000   529.000000
+ph                             3.000000     8.000000
+soil_moisture                -46.000000    92.000000
+irrigation_duration_minutes    0.000000    10.000000
+liters_total                   0.000000    11.000000
+
+--- merged/dataset_zone_3.csv ---
+shape: (33259, 18)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  outside_temperature                      float64    nulls=31174
+  inside_temperature                       float64    nulls=24316
+  outside_humidity                         float64    nulls=31167
+  inside_humidity                          float64    nulls=24317
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=22652
+  ph                                       float64    nulls=5742
+  soil_moisture                            float64    nulls=23159
+  irrigation_duration_minutes              int64      nulls=0
+  liters_total                             float64    nulls=0
+head:
+                    ts  outside_temperature  inside_temperature  outside_humidity  inside_humidity  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm  ec  ph  soil_moisture  irrigation_duration_minutes  liters_total
+0  2025-02-09 00:00:00                  NaN                 NaN               NaN              NaN        5.7775              91.0           0.0       1025.785000            5.960000                0.0                7.670000                10.785000 NaN NaN            NaN                            0           0.0
+1  2025-02-09 00:10:00                  NaN                 NaN               NaN              NaN        5.7275              91.0           0.0       1025.751667            6.093333                0.0                7.603333                10.751667 NaN NaN            NaN                            0           0.0
+2  2025-02-09 00:20:00                  NaN                 NaN               NaN              NaN        5.6775              91.0           0.0       1025.718333            6.226667                0.0                7.536667                10.718333 NaN NaN            NaN                            0           0.0
+numeric min/max:
+                                      min           max
+outside_temperature             14.955556     42.800000
+inside_temperature              11.900000     51.250000
+outside_humidity                29.033333     90.811111
+inside_humidity                 20.400000     97.170000
+weather_temp                     0.800000     41.285000
+weather_humidity                12.000000    100.000000
+weather_rain                     0.000000     19.532500
+weather_pressure               996.109167   1029.490833
+weather_wind_speed               0.018333     41.817500
+weather_radiation                0.000000    813.325000
+soil_temperature_0-7cm           2.818333     45.247500
+soil_temperature_7-18cm          7.207500     33.300000
+ec                          -32768.000000  32512.000000
+ph                               3.000000     77.000000
+soil_moisture                  -47.000000    717.000000
+irrigation_duration_minutes      0.000000     10.000000
+liters_total                     0.000000     11.000000
+
+--- merged/dataset_zone_4.csv ---
+shape: (33259, 18)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  outside_temperature                      float64    nulls=31174
+  inside_temperature                       float64    nulls=24316
+  outside_humidity                         float64    nulls=31167
+  inside_humidity                          float64    nulls=24317
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=17114
+  ph                                       float64    nulls=5354
+  soil_moisture                            float64    nulls=22337
+  irrigation_duration_minutes              int64      nulls=0
+  liters_total                             float64    nulls=0
+head:
+                    ts  outside_temperature  inside_temperature  outside_humidity  inside_humidity  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm  ec  ph  soil_moisture  irrigation_duration_minutes  liters_total
+0  2025-02-09 00:00:00                  NaN                 NaN               NaN              NaN        5.7775              91.0           0.0       1025.785000            5.960000                0.0                7.670000                10.785000 NaN NaN            NaN                            0           0.0
+1  2025-02-09 00:10:00                  NaN                 NaN               NaN              NaN        5.7275              91.0           0.0       1025.751667            6.093333                0.0                7.603333                10.751667 NaN NaN            NaN                            0           0.0
+2  2025-02-09 00:20:00                  NaN                 NaN               NaN              NaN        5.6775              91.0           0.0       1025.718333            6.226667                0.0                7.536667                10.718333 NaN NaN            NaN                            0           0.0
+numeric min/max:
+                                    min          max
+outside_temperature           14.955556    42.800000
+inside_temperature            11.900000    51.250000
+outside_humidity              29.033333    90.811111
+inside_humidity               20.400000    97.170000
+weather_temp                   0.800000    41.285000
+weather_humidity              12.000000   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             996.109167  1029.490833
+weather_wind_speed             0.018333    41.817500
+weather_radiation              0.000000   813.325000
+soil_temperature_0-7cm         2.818333    45.247500
+soil_temperature_7-18cm        7.207500    33.300000
+ec                             0.000000   959.000000
+ph                             4.500000     7.900000
+soil_moisture                -46.000000   123.000000
+irrigation_duration_minutes    0.000000    10.000000
+liters_total                   0.000000    11.000000
+
+--- merged/dataset_zone_5.csv ---
+shape: (33259, 18)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  outside_temperature                      float64    nulls=31174
+  inside_temperature                       float64    nulls=24316
+  outside_humidity                         float64    nulls=31167
+  inside_humidity                          float64    nulls=24317
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=20676
+  ph                                       float64    nulls=6375
+  soil_moisture                            float64    nulls=21093
+  irrigation_duration_minutes              int64      nulls=0
+  liters_total                             float64    nulls=0
+head:
+                    ts  outside_temperature  inside_temperature  outside_humidity  inside_humidity  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm  ec  ph  soil_moisture  irrigation_duration_minutes  liters_total
+0  2025-02-09 00:00:00                  NaN                 NaN               NaN              NaN        5.7775              91.0           0.0       1025.785000            5.960000                0.0                7.670000                10.785000 NaN NaN            NaN                            0           0.0
+1  2025-02-09 00:10:00                  NaN                 NaN               NaN              NaN        5.7275              91.0           0.0       1025.751667            6.093333                0.0                7.603333                10.751667 NaN NaN            NaN                            0           0.0
+2  2025-02-09 00:20:00                  NaN                 NaN               NaN              NaN        5.6775              91.0           0.0       1025.718333            6.226667                0.0                7.536667                10.718333 NaN NaN            NaN                            0           0.0
+numeric min/max:
+                                      min           max
+outside_temperature             14.955556     42.800000
+inside_temperature              11.900000     51.250000
+outside_humidity                29.033333     90.811111
+inside_humidity                 20.400000     97.170000
+weather_temp                     0.800000     41.285000
+weather_humidity                12.000000    100.000000
+weather_rain                     0.000000     19.532500
+weather_pressure               996.109167   1029.490833
+weather_wind_speed               0.018333     41.817500
+weather_radiation                0.000000    813.325000
+soil_temperature_0-7cm           2.818333     45.247500
+soil_temperature_7-18cm          7.207500     33.300000
+ec                          -32256.000000  32256.000000
+ph                               0.000000     77.000000
+soil_moisture                  -50.000000    112.000000
+irrigation_duration_minutes      0.000000     10.000000
+liters_total                     0.000000      4.000000
+
+--- preprocessed/dataset_zone_1_preprocessed.csv ---
+shape: (9531, 23)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=0
+  ph                                       float64    nulls=0
+  soil_moisture                            float64    nulls=0
+  irrigation_duration_minutes              int64      nulls=0
+  month                                    int64      nulls=0
+  day                                      int64      nulls=0
+  hour                                     int64      nulls=0
+  day_period                               int64      nulls=0
+  quarter                                  int64      nulls=0
+  target_point_24h                         float64    nulls=0
+  target_mean_24h                          float64    nulls=0
+  water_vol_to_24h                         float64    nulls=0
+  water_vol_past_4h                        float64    nulls=0
+  real_moisture_delta                      float64    nulls=144
+head:
+                    ts  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm     ec   ph  soil_moisture  irrigation_duration_minutes  month  day  hour  day_period  quarter  target_point_24h  target_mean_24h  water_vol_to_24h  water_vol_past_4h  real_moisture_delta
+0  2025-02-28 15:00:00     15.770000              60.0           0.0         1016.1775           13.617500         265.475000               15.885000                12.215000  361.0  6.2          55.00                            0      2   28    15           1        1         42.923077        46.949480              35.2                0.0           -12.076923
+1  2025-02-28 15:10:00     15.703333              60.0           0.0         1016.1275           13.434167         257.641667               15.851667                12.248333  362.0  6.3          54.75                            0      2   28    15           1        1         40.000000        46.865613              35.2                0.0           -14.750000
+2  2025-02-28 15:20:00     15.636667              60.0           0.0         1016.0775           13.250833         249.808333               15.818333                12.281667  363.0  6.3          54.50                            0      2   28    15           1        1         41.416667        46.763182              35.2                0.0           -13.083333
+numeric min/max:
+                                    min          max
+weather_temp                   2.451667    41.285000
+weather_humidity              12.000000   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             997.935833  1029.407500
+weather_wind_speed             0.082500    41.817500
+weather_radiation              0.000000   813.325000
+soil_temperature_0-7cm         4.377500    44.181667
+soil_temperature_7-18cm        9.507500    33.300000
+ec                            97.000000   679.000000
+ph                             4.900000     8.200000
+soil_moisture                  7.000000    80.000000
+irrigation_duration_minutes    0.000000    10.000000
+month                          2.000000     9.000000
+day                            1.000000    31.000000
+hour                           0.000000    23.000000
+day_period                     0.000000     3.000000
+quarter                        1.000000     3.000000
+target_point_24h               7.000000    80.000000
+target_mean_24h               18.958333    56.690663
+water_vol_to_24h               0.000000   515.900000
+water_vol_past_4h              0.000000   236.500000
+real_moisture_delta          -53.000000    60.000000
+
+--- preprocessed/dataset_zone_2_preprocessed.csv ---
+shape: (11929, 23)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=0
+  ph                                       float64    nulls=0
+  soil_moisture                            float64    nulls=0
+  irrigation_duration_minutes              int64      nulls=0
+  month                                    int64      nulls=0
+  day                                      int64      nulls=0
+  hour                                     int64      nulls=0
+  day_period                               int64      nulls=0
+  quarter                                  int64      nulls=0
+  target_point_24h                         float64    nulls=0
+  target_mean_24h                          float64    nulls=0
+  water_vol_to_24h                         float64    nulls=0
+  water_vol_past_4h                        float64    nulls=0
+  real_moisture_delta                      float64    nulls=144
+head:
+                    ts  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm          ec   ph  soil_moisture  irrigation_duration_minutes  month  day  hour  day_period  quarter  target_point_24h  target_mean_24h  water_vol_to_24h  water_vol_past_4h  real_moisture_delta
+0  2025-02-28 14:20:00     15.918333              60.0           0.0       1016.259167           11.688333         267.816667               15.663333                11.963333  311.500000  6.6           47.0                            0      2   28    14           1        1              58.0        48.992566              17.6                0.0                 11.0
+1  2025-02-28 14:30:00     15.885000              60.0           0.0       1016.242500           12.255000         268.150000               15.730000                12.030000  311.000000  6.6           46.7                            0      2   28    14           1        1              57.0        49.068955              17.6                0.0                 10.3
+2  2025-02-28 16:00:00     15.355000              60.3           0.0       1015.892500           12.412500         216.300000               15.662500                12.415000  320.333333  6.6           44.0                            0      2   28    16           1        1              55.0        49.140482              17.6                0.0                 11.0
+numeric min/max:
+                                    min          max
+weather_temp                   1.764167    41.285000
+weather_humidity              12.483333   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             996.109167  1029.318333
+weather_wind_speed             0.082500    41.817500
+weather_radiation              0.000000   800.325000
+soil_temperature_0-7cm         4.327500    43.327500
+soil_temperature_7-18cm        9.559167    33.300000
+ec                             0.000000   529.000000
+ph                             3.000000     7.900000
+soil_moisture                  3.000000    82.000000
+irrigation_duration_minutes    0.000000    10.000000
+month                          2.000000     9.000000
+day                            1.000000    31.000000
+hour                           0.000000    23.000000
+day_period                     0.000000     3.000000
+quarter                        1.000000     3.000000
+target_point_24h               3.000000    82.000000
+target_mean_24h               15.125000    53.012834
+water_vol_to_24h               0.000000   775.500000
+water_vol_past_4h              0.000000   213.400000
+real_moisture_delta          -51.400000    46.000000
+
+--- preprocessed/dataset_zone_3_preprocessed.csv ---
+shape: (1118, 23)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=0
+  ph                                       float64    nulls=0
+  soil_moisture                            float64    nulls=0
+  irrigation_duration_minutes              int64      nulls=0
+  month                                    int64      nulls=0
+  day                                      int64      nulls=0
+  hour                                     int64      nulls=0
+  day_period                               int64      nulls=0
+  quarter                                  int64      nulls=0
+  target_point_24h                         float64    nulls=0
+  target_mean_24h                          float64    nulls=0
+  water_vol_to_24h                         float64    nulls=0
+  water_vol_past_4h                        float64    nulls=0
+  real_moisture_delta                      float64    nulls=144
+head:
+                    ts  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm          ec         ph  soil_moisture  irrigation_duration_minutes  month  day  hour  day_period  quarter  target_point_24h  target_mean_24h  water_vol_to_24h  water_vol_past_4h  real_moisture_delta
+0  2025-02-14 13:10:00     15.824167              70.0      0.075833       1009.606667           14.875833         354.616667               14.369167                  11.1725  292.666667  28.393846           93.0                            0      2   14    13           1        1           63.1625        91.585133              74.8                0.0             -29.8375
+1  2025-02-14 13:20:00     15.840833              70.0      0.059167       1009.473333           14.859167         352.283333               14.485833                  11.2225  259.444444  28.037692           82.0                            0      2   14    13           1        1           63.3250        91.377929              82.5                0.0             -18.6750
+2  2025-02-14 23:50:00     11.381667              94.0      0.000000       1008.818333           14.945833           0.000000               10.809167                  11.9000  132.000000   5.600000           62.0                            0      2   14    23           3        1           76.0000        91.248241              92.4                0.0              14.0000
+numeric min/max:
+                                      min           max
+weather_temp                     2.114167     34.926667
+weather_humidity                19.925000    100.000000
+weather_rain                     0.000000      3.762500
+weather_pressure               996.159167   1029.070000
+weather_wind_speed               0.664167     40.477500
+weather_radiation                0.000000    800.025000
+soil_temperature_0-7cm           4.427500     38.270833
+soil_temperature_7-18cm          7.800000     29.000000
+ec                          -32256.000000  31488.000000
+ph                               3.000000     76.754639
+soil_moisture                   21.000000    100.000000
+irrigation_duration_minutes      0.000000     10.000000
+month                            2.000000      6.000000
+day                              1.000000     31.000000
+hour                             0.000000     23.000000
+day_period                       0.000000      3.000000
+quarter                          1.000000      2.000000
+target_point_24h                21.000000    100.000000
+target_mean_24h                 59.596418     95.810758
+water_vol_to_24h                 0.000000    292.600000
+water_vol_past_4h                0.000000    154.000000
+real_moisture_delta            -79.000000     61.000000
+
+--- preprocessed/dataset_zone_4_preprocessed.csv ---
+shape: (12676, 23)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=0
+  ph                                       float64    nulls=0
+  soil_moisture                            float64    nulls=0
+  irrigation_duration_minutes              int64      nulls=0
+  month                                    int64      nulls=0
+  day                                      int64      nulls=0
+  hour                                     int64      nulls=0
+  day_period                               int64      nulls=0
+  quarter                                  int64      nulls=0
+  target_point_24h                         float64    nulls=0
+  target_mean_24h                          float64    nulls=0
+  water_vol_to_24h                         float64    nulls=0
+  water_vol_past_4h                        float64    nulls=0
+  real_moisture_delta                      float64    nulls=144
+head:
+                    ts  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm      ec   ph  soil_moisture  irrigation_duration_minutes  month  day  hour  day_period  quarter  target_point_24h  target_mean_24h  water_vol_to_24h  water_vol_past_4h  real_moisture_delta
+0  2025-03-01 07:10:00      9.220833         90.000000           0.0       1016.796667            9.496667           0.241667                8.924167                     11.1  315.75  4.6          100.0                            0      3    1     7           0        1         98.931818        93.065781              83.6                0.0            -1.068182
+1  2025-03-01 23:40:00     11.796667         87.741667           0.0       1018.425833            9.948333           0.000000               11.425833                     12.4  345.50  5.0           97.0                            0      3    1    23           3        1         98.863636        93.058363              83.6                0.0             1.863636
+2  2025-03-01 23:50:00     11.863333         87.908333           0.0       1018.409167            9.981667           0.000000               11.409167                     12.4  342.00  5.0           86.0                            0      3    1    23           3        1        100.000000        93.071305              83.6                0.0            14.000000
+numeric min/max:
+                                    min          max
+weather_temp                   2.627500    41.285000
+weather_humidity              12.000000   100.000000
+weather_rain                   0.000000    19.532500
+weather_pressure             996.451667  1029.490833
+weather_wind_speed             0.022500    38.577500
+weather_radiation              0.000000   813.325000
+soil_temperature_0-7cm         4.627500    44.181667
+soil_temperature_7-18cm        9.507500    33.300000
+ec                           102.000000   956.333333
+ph                             4.600000     7.600000
+soil_moisture                 35.000000   100.000000
+irrigation_duration_minutes    0.000000    10.000000
+month                          3.000000     9.000000
+day                            1.000000    31.000000
+hour                           0.000000    23.000000
+day_period                     0.000000     3.000000
+quarter                        1.000000     3.000000
+target_point_24h              35.000000   100.000000
+target_mean_24h               55.000000    95.472478
+water_vol_to_24h               0.000000   832.700000
+water_vol_past_4h              0.000000   262.900000
+real_moisture_delta          -55.500000    60.000000
+
+--- preprocessed/dataset_zone_5_preprocessed.csv ---
+shape: (11814, 23)
+columns / dtype / nulls:
+  ts                                       str        nulls=0
+  weather_temp                             float64    nulls=0
+  weather_humidity                         float64    nulls=0
+  weather_rain                             float64    nulls=0
+  weather_pressure                         float64    nulls=0
+  weather_wind_speed                       float64    nulls=0
+  weather_radiation                        float64    nulls=0
+  soil_temperature_0-7cm                   float64    nulls=0
+  soil_temperature_7-18cm                  float64    nulls=0
+  ec                                       float64    nulls=0
+  ph                                       float64    nulls=0
+  soil_moisture                            float64    nulls=0
+  irrigation_duration_minutes              int64      nulls=0
+  month                                    int64      nulls=0
+  day                                      int64      nulls=0
+  hour                                     int64      nulls=0
+  day_period                               int64      nulls=0
+  quarter                                  int64      nulls=0
+  target_point_24h                         float64    nulls=0
+  target_mean_24h                          float64    nulls=0
+  water_vol_to_24h                         float64    nulls=0
+  water_vol_past_4h                        float64    nulls=0
+  real_moisture_delta                      float64    nulls=144
+head:
+                    ts  weather_temp  weather_humidity  weather_rain  weather_pressure  weather_wind_speed  weather_radiation  soil_temperature_0-7cm  soil_temperature_7-18cm   ec   ph  soil_moisture  irrigation_duration_minutes  month  day  hour  day_period  quarter  target_point_24h  target_mean_24h  water_vol_to_24h  water_vol_past_4h  real_moisture_delta
+0  2025-02-11 09:20:00      7.010833         92.283333           0.0       1022.540833            3.236667               75.1                6.571667                      8.6  0.0  0.0      10.000000                            0      2   11     9           0        1              69.0        57.345993              17.6                0.0            59.000000
+1  2025-02-11 09:30:00      7.627500         89.950000           0.0       1022.557500            3.170000               93.1                6.805000                      8.6  0.0  0.0       6.083333                            0      2   11     9           0        1              82.0        57.755715              17.6                0.0            75.916667
+2  2025-02-11 09:40:00      8.244167         87.616667           0.0       1022.574167            3.103333              111.1                7.038333                      8.6  0.0  0.0       2.166667                            0      2   11     9           0        1              77.0        58.282914              17.6                0.0            74.833333
+numeric min/max:
+                                      min           max
+weather_temp                     1.764167     41.285000
+weather_humidity                12.000000    100.000000
+weather_rain                     0.000000     19.220833
+weather_pressure               996.109167   1029.418333
+weather_wind_speed               0.082500     41.067500
+weather_radiation                0.000000    802.875000
+soil_temperature_0-7cm           4.327500     44.181667
+soil_temperature_7-18cm          8.600000     33.300000
+ec                          -32256.000000  31488.000000
+ph                               0.000000     55.890909
+soil_moisture                    0.000000    100.000000
+irrigation_duration_minutes      0.000000     10.000000
+month                            2.000000      9.000000
+day                              1.000000     31.000000
+hour                             0.000000     23.000000
+day_period                       0.000000      3.000000
+quarter                          1.000000      3.000000
+target_point_24h                 0.000000    100.000000
+target_mean_24h                  0.000000     76.767802
+water_vol_to_24h                 0.000000    245.300000
+water_vol_past_4h                0.000000    118.800000
+real_moisture_delta            -53.765766     75.916667
