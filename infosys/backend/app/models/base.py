@@ -14,8 +14,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     CheckConstraint,
+    Uuid,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -26,12 +26,18 @@ class Profile(Base):
 
     __tablename__ = "profiles"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    supabase_user_id = Column(UUID(as_uuid=True), unique=True, index=True, nullable=False)
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    supabase_user_id = Column(Uuid(as_uuid=True), unique=True, index=True, nullable=False)
     full_name = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     preferred_language = Column(String, default="en", nullable=False)
     theme_preference = Column(String, default="system", nullable=False)
+    location_label = Column(String, default="", nullable=False)
+    water_source = Column(String, default="", nullable=False)
+    daily_water_budget_litres = Column(Float, nullable=True)
+    farming_practice = Column(String(32), default="conventional", nullable=False)
+    budget_tier = Column(String(32), default="", nullable=False)
+    telemetry_feedback_consent = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -42,7 +48,7 @@ class Field(Base):
     __tablename__ = "fields"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     field_name = Column(String, nullable=False)
     farmer_name = Column(String, nullable=False)
     location = Column(String, nullable=False)
@@ -81,9 +87,19 @@ class Sensor(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
+    farmer_id = Column(Uuid(as_uuid=True), nullable=True, index=True)
+    farm_id = Column(String, default="default_farm", nullable=False)
     sensor_identifier = Column(String, nullable=False, index=True)
     sensor_type = Column(String, nullable=False)
     installation_date = Column(DateTime(timezone=True), nullable=True)
+    calibration_offset = Column(Float, default=0.0, nullable=False)
+    calibration_scale = Column(Float, default=1.0, nullable=False)
+    calibrated_at = Column(DateTime(timezone=True), nullable=True)
+    measurement_unit = Column(String(24), default="%", nullable=False)
+    expected_interval_minutes = Column(Integer, default=60, nullable=False)
+    offline_after_minutes = Column(Integer, default=180, nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    connection_status = Column(String(24), default="unknown", nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -152,7 +168,7 @@ class Alert(Base):
     __tablename__ = "alerts"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=True, index=True)
     alert_type = Column(String, nullable=False)  # low_moisture, high_moisture, stale_sensor, missing_sensor, expected_rainfall
     severity = Column(String, nullable=False)  # info, warning, critical

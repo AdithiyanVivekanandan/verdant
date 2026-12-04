@@ -29,6 +29,8 @@ import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FreshnessBadge, StatusBadge } from "@/components/fields/status-badge"
+import { IrrigationIntelligenceCard } from "@/components/fields/irrigation-intelligence-card"
+import { useRealtimeUpdates } from "@/hooks/useRealtimeUpdates"
 import { FieldIntelligencePanel } from "@/components/fields/field-intelligence-panel"
 import { GuidancePanel } from "@/components/guidance/guidance-panel"
 import { WeatherCurrentCard } from "@/components/weather/weather-current"
@@ -68,6 +70,12 @@ export default function FieldDetailPage() {
   useEffect(() => {
     loadAll()
   }, [id, range])
+
+  useRealtimeUpdates((ev) => {
+    if (ev.event_type === "field_reading_updated" && Number(ev.field_id) === id) {
+      loadAll()
+    }
+  })
 
   async function loadAll() {
     setLoading(true)
@@ -364,6 +372,8 @@ export default function FieldDetailPage() {
           </Box>
         </CardContent>
       </Card>
+
+      <IrrigationIntelligenceCard fieldId={id} />
 
       <Card>
         <CardHeader><CardTitle sx={{"fontSize":18}}>{t("fieldDetail.detailsTitle")}</CardTitle></CardHeader>

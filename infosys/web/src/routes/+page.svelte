@@ -119,9 +119,11 @@
     };
   });
 
-  async function loadDashboard() {
-    loading = true;
-    error = '';
+  async function loadDashboard(silent = false) {
+    if (!silent) {
+      loading = true;
+      error = '';
+    }
     try {
       const farmRes = await api.get<FarmDecisionOverview>('/api/v1/decision/farm');
       overview = farmRes;
@@ -142,7 +144,9 @@
           : Promise.resolve(null)
       ]);
     } catch (err: any) {
-      error = err instanceof ApiError ? err.message : copy.errorNetworkRetry;
+      if (!silent) {
+        error = err instanceof ApiError ? err.message : copy.errorNetworkRetry;
+      }
       loading = false;
     }
   }
@@ -158,7 +162,15 @@
     }
   }
 
-  onMount(loadDashboard);
+  onMount(() => {
+    void loadDashboard();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void loadDashboard(true);
+      }
+    }, 30000);
+    return () => clearInterval(timer);
+  });
 
   let decisions = $derived(overview?.decisions || []);
   const PRIORITY_RANK: Record<string, number> = {
@@ -465,6 +477,18 @@
                       ? `~${priorityDecision.predicted_moisture_24h.toFixed(1)}%`
                       : '—'}
                 </span>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <span class="text-[12px] text-[var(--text-muted)]">
+                  {priorityDecision.awc?.available_water_pct != null ? `AWC: ${priorityDecision.awc.available_water_pct}%` : ''}
+                  {priorityDecision.provenance?.label ? ` · ${priorityDecision.provenance.label}` : ''}
+                </span>
+                <a
+                  href={`/fields/${priorityDecision.field_id}#irrigation-intelligence`}
+                  class="text-[12.5px] font-semibold text-[var(--accent)] hover:underline shrink-0"
+                >
+                  Why this? →
+                </a>
               </div>
             </div>
           {/if}

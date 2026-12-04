@@ -75,7 +75,28 @@ func (a *App) FieldDecisionDetail(c *fiber.Ctx) error {
 	}
 	horizonDays, _ := strconv.Atoi(c.Query("horizon_days", "0"))
 	decision := services.EvaluateFieldDecision(ctx, a.Pool, a.WeatherSvc, *field, horizonDays, time.Now().UTC())
+	services.RecordDecisionSnapshotIfChanged(ctx, a.Pool, field.UserID, decision, "field_evaluation")
 	return c.JSON(decision)
+}
+
+func (a *App) FieldDecisionHistory(c *fiber.Ctx) error {
+	ctx := c.UserContext()
+	fieldID, err := strconv.Atoi(c.Params("field_id"))
+	if err != nil {
+		return fail(c, fiber.StatusBadRequest, "Invalid field_id")
+	}
+	field, err := a.fieldForUser(c, fieldID)
+	if err != nil {
+		return fail(c, fiber.StatusInternalServerError, "Failed to verify field ownership")
+	}
+	if field == nil {
+		return fail(c, fiber.StatusNotFound, "Field not found")
+	}
+	items, err := services.ListDecisionHistory(ctx, a.Pool, field.UserID, fieldID, 12)
+	if err != nil {
+		return fail(c, fiber.StatusInternalServerError, "Failed to load decision history")
+	}
+	return c.JSON(fiber.Map{"field_id": fieldID, "items": items})
 }
 
 func (a *App) AIDiagnostics(c *fiber.Ctx) error {

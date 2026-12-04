@@ -32,6 +32,9 @@ var milestone1SensorsWeatherSQL string
 //go:embed migrations/008_phase7_continuous_ops.sql
 var phase7ContinuousOpsSQL string
 
+//go:embed migrations/009_decision_history.sql
+var decisionHistorySQL string
+
 // EnsureSchema applies idempotent schema migrations required by Verdant features
 // such as Farm Brief tables, the Phase 1 agricultural knowledge & RAG schema,
 // Phase 2 persistent conversations/memory/RLS, Phase 3 tasks/confirmations/audit logs,
@@ -52,6 +55,7 @@ func EnsureSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		{name: "006_phase5_vision_diagnoses", sql: phase5VisionDiagnosesSQL},
 		{name: "007_milestone1_sensors_weather_snapshots", sql: milestone1SensorsWeatherSQL},
 		{name: "008_phase7_continuous_ops", sql: phase7ContinuousOpsSQL},
+		{name: "009_decision_history", sql: decisionHistorySQL},
 	}
 	for _, m := range migrations {
 		if _, err := pool.Exec(ctx, m.sql); err != nil {

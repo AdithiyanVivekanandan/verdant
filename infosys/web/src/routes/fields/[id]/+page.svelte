@@ -6,6 +6,7 @@
   import MoistureEChart, { type MoisturePoint } from '$lib/components/MoistureEChart.svelte';
   import FieldTerrain3D from '$lib/components/FieldTerrain3D.svelte';
   import CropPhotoDiagnosisCard from '$lib/components/CropPhotoDiagnosisCard.svelte';
+  import IrrigationIntelligenceCard from '$lib/components/IrrigationIntelligenceCard.svelte';
   import { api, ApiError } from '$lib/api';
   import { currentLanguage } from '$lib/i18n';
   import { getCropEmblem, resolveMoistureProvenance } from '$lib/cropIdentity';
@@ -16,6 +17,7 @@
   } from '$lib/plainLanguage';
   import { openAssistant } from '$lib/stores/assistant';
   import type {
+    DecisionHistoryItem,
     Field,
     FieldDecision,
     IrrigationEvent,
@@ -32,6 +34,7 @@
 
   let field = $state<Field | null>(null);
   let decision = $state<FieldDecision | null>(null);
+  let decisionHistory = $state<DecisionHistoryItem[]>([]);
   let sensors = $state<Sensor[]>([]);
   let readings = $state<Reading[]>([]);
   let lastWatering = $state<IrrigationEvent | null>(null);
@@ -219,9 +222,10 @@
       else if (targetRange === '7d') start.setDate(start.getDate() - 7);
       else start.setDate(start.getDate() - 30);
 
-      const [f, dRes, s, r, w, wf, irr] = await Promise.all([
+      const [f, dRes, dHist, s, r, w, wf, irr] = await Promise.all([
         api.get<Field>(`/api/v1/fields/${targetId}`),
         api.get<FieldDecision>(`/api/v1/decision/field/${targetId}`).catch(() => null),
+        api.get<{ items: DecisionHistoryItem[] }>(`/api/v1/decision/field/${targetId}/history`).catch(() => ({ items: [] })),
         api.get<Sensor[]>(`/api/v1/fields/${targetId}/sensors`).catch(() => []),
         api.get<Reading[]>(`/api/v1/sensors/?field_id=${targetId}&start_date=${start.toISOString()}&end_date=${now.toISOString()}&limit=200`).catch(() => []),
         api.get<WeatherCurrent>(`/api/v1/weather/current/${targetId}`).catch(() => null),
@@ -231,6 +235,7 @@
 
       field = f;
       decision = dRes;
+      decisionHistory = Array.isArray(dHist?.items) ? dHist.items : [];
       sensors = Array.isArray(s) ? s : [];
       readings = Array.isArray(r) ? r : [];
       lastWatering = irr?.items?.[0] || null;
@@ -696,6 +701,8 @@
             </p>
           </div>
         </div>
+
+        <IrrigationIntelligenceCard {decision} history={decisionHistory} />
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <a href={`/guidance?field=${field.id}`} class="v-btn-primary v-press min-h-[48px] text-[14.5px] justify-center">

@@ -153,7 +153,12 @@ def _estimate_et0(
 def _freshness_of(latest: Optional[Any], now: datetime, uses_sensor: bool) -> tuple[str, Optional[float]]:
     if latest is None or getattr(latest, "recorded_at", None) is None:
         return "missing", None
-    age_hours = (now - latest.recorded_at).total_seconds() / 3600.0
+    rec = latest.recorded_at
+    if rec.tzinfo is None:
+        rec = rec.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age_hours = (now - rec).total_seconds() / 3600.0
     if uses_sensor:
         if age_hours <= 2:
             return "fresh", age_hours

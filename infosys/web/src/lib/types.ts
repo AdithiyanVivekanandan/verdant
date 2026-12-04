@@ -511,6 +511,69 @@ export interface FieldDecision {
   recent_readings?: FieldDecisionReadingPoint[];
   forecast_days?: WeatherForecastDay[];
   forecast_slots?: WeatherForecastSlot[];
+  eligible_for_recommendation?: boolean;
+  eligibility_reason?: string;
+  awc?: AWCBreakdown;
+  reasoning_breakdown?: ScientificReasoningBreakdown;
+  provenance?: DecisionProvenance;
+}
+
+export interface AWCBreakdown {
+  available_water_pct?: number | null;
+  current_moisture_pct?: number | null;
+  wilting_point_pct: number;
+  field_capacity_pct: number;
+  deficit_to_fc_pct?: number | null;
+  root_depth_m: number;
+  status_label: string;
+  measurement_source: 'sensor_measurement' | 'manual_soil_check' | 'missing' | string;
+  measurement_source_label: string;
+}
+
+export interface ReasoningStep {
+  key: string;
+  title: string;
+  question_answered: string;
+  summary: string;
+  detail: string;
+}
+
+export interface RecommendedActionSummary {
+  depth_mm: number;
+  volume_litres: number;
+  best_window: string;
+  duration_minutes?: number | null;
+  next_check_hours: number;
+  wait_consequence: string;
+}
+
+export interface ScientificReasoningBreakdown {
+  soil_water_balance: ReasoningStep;
+  crop_physiological_demand: ReasoningStep;
+  weather_forecast_influence: ReasoningStep;
+  historical_inputs: ReasoningStep;
+  recommended_action: RecommendedActionSummary;
+}
+
+export interface DecisionProvenance {
+  engine: 'fao56_rule_based' | 'validated_ml' | 'hybrid_ml_fao56' | 'fallback_insufficient_data' | string;
+  label: string;
+  note: string;
+}
+
+export interface DecisionHistoryItem {
+  id: number;
+  field_id: number;
+  status_code: string;
+  decision_label: string;
+  awc_pct?: number | null;
+  current_moisture_pct?: number | null;
+  recommended_mm: number;
+  recommended_litres: number;
+  provenance_engine: string;
+  trigger_reason: string;
+  summary: string;
+  created_at: string;
 }
 
 export interface FarmDecisionOverview {

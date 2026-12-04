@@ -71,15 +71,18 @@ def _public_key_pem(jwks: dict, kid: str) -> Optional[tuple]:
 
 
 async def verify_supabase_jwt(token: str) -> Optional[dict]:
-    """Verify a Supabase access token using the project's JWKS.
-
-    Supabase may sign access tokens with RS256 (RSA) or ES256 (Elliptic Curve);
-    the public keys are published at /auth/v1/.well-known/jwks.json. This fetches
-    the current JWKS and verifies the signature with the key matching the token's
-    `kid`, using the algorithm declared by that key.
-    """
+    """Verify a Supabase access token using JWKS (RS256/ES256) or HS256 secret."""
     try:
         unverified = jwt.get_unverified_header(token)
+        alg = unverified.get("alg", "")
+        if alg == "HS256" and settings.SUPABASE_JWT_SECRET:
+            return jwt.decode(
+                token,
+                settings.SUPABASE_JWT_SECRET,
+                algorithms=["HS256"],
+                audience="authenticated",
+                options={"verify_signature": True, "verify_aud": True, "verify_iss": False},
+            )
         kid = unverified.get("kid")
         if not kid:
             return None

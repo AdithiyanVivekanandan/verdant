@@ -6,6 +6,7 @@ import Link from "@/components/ui/link"
 import { useTranslation } from "react-i18next"
 import { AlertCircle, Droplets, FileDown, Plus } from "lucide-react"
 import { api } from "@/lib/api"
+import { enqueueOfflineAction } from "@/lib/offline-queue"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -111,15 +112,33 @@ export default function ReadingsPage() {
     }
     if (!recordedAt || Number.isNaN(new Date(recordedAt).getTime())) { setError(t("readings.validation.invalidDate")); return }
     setSubmitting(true)
-    try {
-      await api.post("/api/v1/sensors/", {
-        field_id: Number(selectedField),
-        sensor_id: sensorId ? Number(sensorId) : null,
-        crop_growth_stage: growthStage,
-        moisture_percentage: moistureValue,
-        soil_temperature: temperatureValue,
-        recorded_at: new Date(recordedAt).toISOString(),
+    const payload = {
+      field_id: Number(selectedField),
+      sensor_id: sensorId ? Number(sensorId) : null,
+      crop_growth_stage: growthStage,
+      moisture_percentage: moistureValue,
+      soil_temperature: temperatureValue,
+      recorded_at: new Date(recordedAt).toISOString(),
+      idempotency_key: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      await enqueueOfflineAction({
+        userId: "current",
+        endpoint: "/api/v1/sensors/",
+        method: "POST",
+        payload,
+        label: `Moisture ${moistureValue}% on field #${selectedField}`,
       })
+      setSuccess("Saved offline (pending sync). It will upload automatically when connection returns.")
+      setMoisture("")
+      setTemperature("")
+      setSubmitting(false)
+      return
+    }
+
+    try {
+      await api.post("/api/v1/sensors/", payload)
       setSuccess(t("readings.success"))
       setMoisture("")
       setTemperature("")

@@ -106,6 +106,7 @@ func (a *App) Register(app *fiber.App) {
 	decision := v1.Group("/decision")
 	decision.Get("/farm", a.RequireAuth(), a.FarmDecisionOverview)
 	decision.Get("/field/:field_id", a.RequireAuth(), a.FieldDecisionDetail)
+	decision.Get("/field/:field_id/history", a.RequireAuth(), a.FieldDecisionHistory)
 
 	brief := v1.Group("/brief")
 	brief.Get("/today", a.RequireAuth(), a.GetTodayBrief)

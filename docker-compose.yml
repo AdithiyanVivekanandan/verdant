@@ -1,52 +1,71 @@
 services:
-  ml-irrigation:
-    build:
-      context: .
-      dockerfile: Dockerfile.ml
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
     environment:
-      APP_ENV: production
-      ML_SERVICE_PORT: "8005"
-      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN}"
+      POSTGRES_USER: "${TIMESCALE_USER:-verdant}"
+      POSTGRES_PASSWORD: "${TIMESCALE_PASSWORD:-verdant}"
+      POSTGRES_DB: "${TIMESCALE_DB:-verdant_ts}"
     ports:
-      - "8005:8005"
+      - "5433:5432"
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health')"]
-      interval: 30s
+      test: ["CMD-SHELL", "pg_isready -U ${TIMESCALE_USER:-verdant} -d ${TIMESCALE_DB:-verdant_ts}"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
 
   api:
     build:
       context: .
       dockerfile: Dockerfile.api
     depends_on:
-      - ml-irrigation
+      timescaledb:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      APP_ENV: "${APP_ENV:-production}"
+      APP_ENV: "${APP_ENV:-development}"
       PORT: "8004"
+      # Primary application database: Supabase PostgreSQL
       DATABASE_URL: "${DATABASE_URL}"
+      # Dedicated time-series store: TimescaleDB in Docker
+      TIMESCALE_URL: "postgresql+psycopg2://${TIMESCALE_USER:-verdant}:${TIMESCALE_PASSWORD:-verdant}@timescaledb:5432/${TIMESCALE_DB:-verdant_ts}"
       SUPABASE_URL: "${SUPABASE_URL}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
       SUPABASE_JWT_SECRET: "${SUPABASE_JWT_SECRET}"
       SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY}"
-      ML_SERVICE_URL: "http://ml-irrigation:8005"
-      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       OPENWEATHERMAP_API_KEY: "${OPENWEATHERMAP_API_KEY:-}"
       TOMORROWIO_API_KEY: "${TOMORROWIO_API_KEY:-}"
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
-      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
     ports:
       - "8004:8004"
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health')"]
-      interval: 30s
+      interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 5
+      start_period: 15s
 
   web:
     build:
       context: .
       dockerfile: Dockerfile.web
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    environment:
+      VERDANT_API_URL: "http://api:8004"
     ports:
-      - "5173:5173"
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  timescale_data:

@@ -4,6 +4,7 @@
   import FieldOverviewCard from '$lib/components/FieldOverviewCard.svelte';
   import Chart from '$lib/components/Chart.svelte';
   import IrrigationScheduleList from '$lib/components/IrrigationScheduleList.svelte';
+  import IrrigationIntelligenceCard from '$lib/components/IrrigationIntelligenceCard.svelte';
   import { api, ApiError } from '$lib/api';
   import { currentLanguage } from '$lib/i18n';
   import { getCropEmblem, resolveMoistureProvenance } from '$lib/cropIdentity';
@@ -609,6 +610,10 @@
           <FieldOverviewCard {decision} />
         {/each}
       </div>
+    {/if}
+
+    {#if selectedDecision}
+      <IrrigationIntelligenceCard decision={selectedDecision} />
     {/if}
 
     <div class="space-y-3 pt-2">

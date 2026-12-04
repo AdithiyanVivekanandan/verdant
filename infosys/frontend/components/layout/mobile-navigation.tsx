@@ -7,18 +7,20 @@ import Drawer from "@mui/material/Drawer"
 import { useMemo } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useTranslation } from "react-i18next"
-import { LayoutDashboard, Map, Activity, MoreHorizontal, Settings, Sun, Plus, Sprout, FileText, CircleHelp, LogOut } from "lucide-react"
+import { LayoutDashboard, Map, Activity, MoreHorizontal, Settings, Sun, Plus, Sprout, FileText, CircleHelp, LogOut, MessageSquare } from "lucide-react"
 import { LanguageSelect } from "@/components/layout/language-select"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
+import { clearUserOfflineData } from "@/lib/offline-queue"
 import Link from "@/components/ui/link"
 
 const primaryItems = [
   { href: "/dashboard", icon: LayoutDashboard, labelKey: "nav.home" },
   { href: "/fields", icon: Map, labelKey: "nav.myFields" },
-  { href: "/readings", icon: Activity, labelKey: "nav.sensorReadings" },
   { href: "/weather", icon: Sun, labelKey: "nav.weather" },
+  { href: "/chat", icon: MessageSquare, labelKey: "nav.askVerdant", fallbackLabel: "Ask Verdant" },
 ]
 const sheetItems = [
+  { href: "/readings", icon: Activity, labelKey: "nav.sensorReadings" },
   { href: "/guidance", icon: Sprout, labelKey: "nav.guidance" },
   { href: "/fields/new", icon: Plus, labelKey: "nav.registerField" },
   { href: "/reports", icon: FileText, labelKey: "nav.reports" },
@@ -37,7 +39,7 @@ export function MobileNavigation({ showMoreSheet, toggleMoreSheet }: { showMoreS
   const pathname = usePathname()
   const router = useRouter()
   const supabase = useMemo(() => createBrowserSupabaseClient(), [])
-  const signOut = async () => { toggleMoreSheet(); await supabase.auth.signOut(); router.push("/auth/login") }
+  const signOut = async () => { toggleMoreSheet(); await clearUserOfflineData(); await supabase.auth.signOut(); router.push("/auth/login") }
   const selectedValue = primaryItems.find((item) => isActive(pathname, item.href))?.href || (showMoreSheet ? "more" : false)
 
   return <>
@@ -49,7 +51,7 @@ export function MobileNavigation({ showMoreSheet, toggleMoreSheet }: { showMoreS
       showLabels
       sx={{ position: "fixed", insetInline: 0, bottom: 0, zIndex: 40, display: { xs: "flex", md: "none" }, height: "calc(64px + env(safe-area-inset-bottom))", pb: "env(safe-area-inset-bottom)", borderTop: 1, borderColor: "divider", bgcolor: "background.paper", boxShadow: "0 -3px 16px rgba(37,43,41,.06)" }}
     >
-      {primaryItems.map(({ href, icon: Icon, labelKey }) => <BottomNavigationAction key={href} value={href} label={t(labelKey)} icon={<Icon size={20} aria-hidden="true" />} />)}
+      {primaryItems.map(({ href, icon: Icon, labelKey, fallbackLabel }) => <BottomNavigationAction key={href} value={href} label={t(labelKey) === labelKey && fallbackLabel ? fallbackLabel : t(labelKey)} icon={<Icon size={20} aria-hidden="true" />} />)}
       <BottomNavigationAction value="more" label={t("nav.more")} icon={<MoreHorizontal size={20} aria-hidden="true" />} />
     </BottomNavigation>
 

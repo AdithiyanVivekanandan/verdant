@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.models.base import Profile, Field, WeatherRecord
+from app.models.platform import WeatherForecastSnapshot
 from app.crud import get_field_by_id
 
 router = APIRouter()
@@ -54,6 +55,69 @@ async def fetch_forecast_openweather(lat: float, lon: float) -> Optional[dict]:
         if resp.status_code != 200:
             return None
         return resp.json()
+
+
+async def fetch_tomorrowio_forecast(lat: float, lon: float) -> Optional[dict]:
+    if not settings.TOMORROWIO_API_KEY:
+        return None
+    url = f"{settings.TOMORROWIO_BASE_URL.rstrip('/')}/weather/forecast"
+    params = {
+        "location": f"{lat},{lon}",
+        "timesteps": "1d",
+        "apikey": settings.TOMORROWIO_API_KEY,
+        "units": "metric",
+    }
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(url, params=params)
+        if resp.status_code != 200:
+            return None
+        return resp.json()
+
+
+@router.get("/providers")
+def weather_providers():
+    return {
+        "primary": "openweathermap",
+        "primary_configured": bool(settings.OPENWEATHERMAP_API_KEY),
+        "secondary": "tomorrowio",
+        "secondary_configured": bool(settings.TOMORROWIO_API_KEY),
+        "policy": "observed_and_forecast_separated_never_zero_fill_unavailable",
+    }
+
+
+@router.get("/snapshots/{field_id}")
+def forecast_snapshots(
+    field_id: int,
+    limit: int = 10,
+    db: Session = Depends(get_db),
+    current_user: Profile = Depends(get_current_user),
+):
+    field = get_field_by_id(db, field_id, current_user.id)
+    if not field:
+        raise HTTPException(status_code=404, detail="Field not found")
+    rows = (
+        db.query(WeatherForecastSnapshot)
+        .filter(WeatherForecastSnapshot.field_id == field_id)
+        .order_by(WeatherForecastSnapshot.fetched_at.desc())
+        .limit(min(limit, 50))
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "field_id": r.field_id,
+            "provider": r.provider,
+            "horizon_hours": r.horizon_hours,
+            "expected_rain_mm": r.expected_rain_mm,
+            "rain_probability_pct": r.rain_probability_pct,
+            "temp_min_c": r.temp_min_c,
+            "temp_max_c": r.temp_max_c,
+            "humidity_pct": r.humidity_pct,
+            "wind_speed_kmh": r.wind_speed_kmh,
+            "fetched_at": r.fetched_at.isoformat() if r.fetched_at else None,
+        }
+        for r in rows
+    ]
 
 
 def _latest_live_weather(db: Session, field_id: int, max_age_hours: int = 24):
@@ -184,17 +248,82 @@ async def forecast_weather(
         }
 
     data = None
+    provider_used = "openweathermap"
     try:
         data = await fetch_forecast_openweather(field.latitude, field.longitude)
     except Exception:
         data = None
 
     if not data:
+        try:
+            t_data = await fetch_tomorrowio_forecast(field.latitude, field.longitude)
+            if t_data and t_data.get("timelines", {}).get("daily"):
+                provider_used = "tomorrowio"
+                forecast = []
+                for day in t_data["timelines"]["daily"][:5]:
+                    vals = day.get("values", {})
+                    forecast.append({
+                        "date": str(day.get("time", ""))[:10],
+                        "temperature": round(float(vals.get("temperatureAvg", 0.0)), 1),
+                        "min_temperature": round(float(vals.get("temperatureMin", 0.0)), 1),
+                        "max_temperature": round(float(vals.get("temperatureMax", 0.0)), 1),
+                        "conditions": "Rain" if float(vals.get("precipitationProbabilityAvg", 0.0)) > 45 else "Clear",
+                        "humidity": round(float(vals.get("humidityAvg", 0.0)), 1),
+                        "rainfall_probability": round(float(vals.get("precipitationProbabilityAvg", 0.0)), 1),
+                        "expected_rain_mm": round(float(vals.get("rainAccumulationSum", 0.0)), 1),
+                        "wind_speed": round(float(vals.get("windSpeedAvg", 0.0)), 1),
+                    })
+                if forecast:
+                    snap = WeatherForecastSnapshot(
+                        field_id=field.id,
+                        provider="tomorrowio",
+                        horizon_hours=24,
+                        expected_rain_mm=forecast[0].get("expected_rain_mm"),
+                        rain_probability_pct=forecast[0].get("rainfall_probability"),
+                        temp_min_c=forecast[0].get("min_temperature"),
+                        temp_max_c=forecast[0].get("max_temperature"),
+                        humidity_pct=forecast[0].get("humidity"),
+                        wind_speed_kmh=forecast[0].get("wind_speed"),
+                        raw_payload={"forecast": forecast},
+                    )
+                    db.add(snap)
+                    db.commit()
+                    return {
+                        "field_id": field.id,
+                        "available": True,
+                        "source": "tomorrowio",
+                        "reason": "live_fallback",
+                        "freshness": "fresh",
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+                        "forecast": forecast,
+                    }
+        except Exception:
+            pass
+
+    if not data:
+        cached_snap = (
+            db.query(WeatherForecastSnapshot)
+            .filter(WeatherForecastSnapshot.field_id == field.id)
+            .order_by(WeatherForecastSnapshot.fetched_at.desc())
+            .first()
+        )
+        if cached_snap and cached_snap.raw_payload and cached_snap.raw_payload.get("forecast"):
+            return {
+                "field_id": field.id,
+                "available": True,
+                "source": cached_snap.provider,
+                "reason": "cached_snapshot",
+                "freshness": "delayed",
+                "fetched_at": cached_snap.fetched_at.isoformat() if cached_snap.fetched_at else None,
+                "forecast": cached_snap.raw_payload.get("forecast", []),
+            }
         return {
             "field_id": field.id,
             "available": False,
             "source": "unavailable",
             "reason": "provider_unavailable",
+            "freshness": "unavailable",
+            "expected_rain_mm": None,
             "message": "Live forecast is unavailable. No forecast values are invented.",
             "forecast": [],
         }
@@ -212,6 +341,7 @@ async def forecast_weather(
         main = entry.get("main", {})
         weather = (entry.get("weather") or [{}])[0]
         wind = entry.get("wind", {})
+        rain_3h = float((entry.get("rain") or {}).get("3h", 0.0))
         forecast.append({
             "date": date_str,
             "temperature": round(float(main.get("temp", 0.0)), 1),
@@ -220,13 +350,32 @@ async def forecast_weather(
             "conditions": classify_condition(int(weather.get("id", 800))),
             "humidity": round(float(main.get("humidity", 0.0)), 1),
             "rainfall_probability": round(float(entry.get("pop", 0.0) * 100), 1),
+            "expected_rain_mm": round(rain_3h, 1),
             "wind_speed": round(float(wind.get("speed", 0.0)), 1),
         })
+
+    if forecast:
+        snap = WeatherForecastSnapshot(
+            field_id=field.id,
+            provider=provider_used,
+            horizon_hours=24,
+            expected_rain_mm=forecast[0].get("expected_rain_mm"),
+            rain_probability_pct=forecast[0].get("rainfall_probability"),
+            temp_min_c=forecast[0].get("min_temperature"),
+            temp_max_c=forecast[0].get("max_temperature"),
+            humidity_pct=forecast[0].get("humidity"),
+            wind_speed_kmh=forecast[0].get("wind_speed"),
+            raw_payload={"forecast": forecast},
+        )
+        db.add(snap)
+        db.commit()
 
     return {
         "field_id": field.id,
         "available": True,
-        "source": "openweathermap",
+        "source": provider_used,
         "reason": "live",
+        "freshness": "fresh",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
         "forecast": forecast,
     }

@@ -139,6 +139,13 @@ type FieldDecision struct {
 	RecentReadings []ReadingPoint `json:"recent_readings,omitempty"`
 	ForecastDays   []ForecastDay  `json:"forecast_days,omitempty"`
 	ForecastSlots  []ForecastSlot `json:"forecast_slots,omitempty"`
+
+	// Explainable Irrigation Intelligence (AWC, 4-part reasoning, provenance, eligibility)
+	EligibleForRecommendation bool                          `json:"eligible_for_recommendation"`
+	EligibilityReason         string                        `json:"eligibility_reason,omitempty"`
+	AWC                       *AWCBreakdown                 `json:"awc,omitempty"`
+	ReasoningBreakdown        *ScientificReasoningBreakdown `json:"reasoning_breakdown,omitempty"`
+	Provenance                *DecisionProvenance           `json:"provenance,omitempty"`
 }
 
 type FarmEvaluation struct {
@@ -816,6 +823,33 @@ func evaluateFieldDecisionWithPreload(ctx context.Context, pool *pgxpool.Pool, w
 
 	// 7. Weather-aware deterministic decision engine
 	d.applyDecisionLogic(horizonDays)
+
+	// Fetch latest soil EC / soil analysis note if available (non-blocking)
+	var soilEC *float64
+	var fertNote string
+	if pool != nil {
+		var ecVal float64
+		if err := pool.QueryRow(ctx,
+			`SELECT electrical_conductivity FROM sensor_readings WHERE field_id = $1 AND electrical_conductivity IS NOT NULL ORDER BY recorded_at DESC LIMIT 1`,
+			field.ID,
+		).Scan(&ecVal); err == nil {
+			soilEC = &ecVal
+		}
+		var phVal *float64
+		var ecSoil *float64
+		if err := pool.QueryRow(ctx,
+			`SELECT ph, ec_ds_m FROM soil_analyses WHERE field_id = $1 ORDER BY analyzed_at DESC LIMIT 1`,
+			field.ID,
+		).Scan(&phVal, &ecSoil); err == nil {
+			if soilEC == nil && ecSoil != nil {
+				soilEC = ecSoil
+			}
+			if phVal != nil {
+				fertNote = fmt.Sprintf("Latest lab soil pH: %.1f.", *phVal)
+			}
+		}
+	}
+	d.populateIrrigationIntelligence(soilEC, fertNote)
 	return d
 }
 

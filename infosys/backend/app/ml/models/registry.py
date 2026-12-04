@@ -82,6 +82,35 @@ class ModelArtifact:
         return [float(value) for value in self.model.predict(rows)]
 
 
+def evaluate_promotion_gate(
+    *,
+    moisture_mae: float,
+    persistence_moisture_mae: float,
+    irrigation_mae_mm: float,
+    irrigation_r2: float,
+    training_samples: int,
+) -> dict[str, Any]:
+    """Explicit, auditable model promotion criteria."""
+    beats_persistence_moisture = moisture_mae < persistence_moisture_mae
+    meets_irrigation_quality = irrigation_r2 >= 0.80 and irrigation_mae_mm <= 0.50
+    meets_sample_floor = training_samples >= 200
+    promoted_for_irrigation = meets_irrigation_quality and meets_sample_floor
+    promoted_for_moisture = beats_persistence_moisture and meets_sample_floor
+    return {
+        "promoted_for_irrigation_demand": promoted_for_irrigation,
+        "promoted_for_raw_moisture": promoted_for_moisture,
+        "beats_persistence_moisture": beats_persistence_moisture,
+        "meets_irrigation_quality": meets_irrigation_quality,
+        "meets_sample_floor": meets_sample_floor,
+        "thresholds": {
+            "min_training_samples": 200,
+            "min_irrigation_r2": 0.80,
+            "max_irrigation_mae_mm": 0.50,
+            "moisture_mae_rule": "must_be_strictly_less_than_persistence_mae",
+        },
+    }
+
+
 def save_artifact(artifact: ModelArtifact) -> Path:
     """Write an artifact to the registry and return its directory."""
     meta = artifact.metadata

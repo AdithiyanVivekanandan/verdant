@@ -28,13 +28,18 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Text,
     Time,
     UniqueConstraint,
+    Uuid,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
+
+JSONType = JSON().with_variant(JSONB, "postgresql")
+UUID = lambda as_uuid=True: Uuid(as_uuid=as_uuid)  # noqa: E731
 
 from app.core.database import Base
 
@@ -121,7 +126,7 @@ class IrrigationSchedule(Base):
     actual_end_time = Column(DateTime(timezone=True), nullable=True)
 
     prediction_id = Column(Integer, ForeignKey("irrigation_predictions.id", ondelete="SET NULL"), nullable=True)
-    input_snapshot = Column(JSONB, nullable=True)  # features/sources used, for audit
+    input_snapshot = Column(JSONType, nullable=True)  # features/sources used, for audit
 
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
@@ -171,7 +176,7 @@ class IrrigationPrediction(Base):
     status = Column(String, default="provisional", nullable=False)  # provisional | validated | failed
     data_freshness = Column(String, nullable=True)
     reason = Column(Text, nullable=True)
-    input_refs = Column(JSONB, nullable=True)  # ids/series used to build the prediction
+    input_refs = Column(JSONType, nullable=True)  # ids/series used to build the prediction
 
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 

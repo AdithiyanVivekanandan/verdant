@@ -1,7 +1,7 @@
 import type { Language } from "@/lib/i18n"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || ""
 
 let supabase: any = null
 let language: Language = "en"

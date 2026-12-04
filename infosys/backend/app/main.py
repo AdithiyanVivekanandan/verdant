@@ -57,3 +57,45 @@ app.include_router(api_router, prefix="/api/v1")
 @app.get("/health")
 def health():
     return {"status": "ok", "app": settings.APP_NAME}
+
+
+@app.get("/api/v1/health/detailed")
+def health_detailed():
+    from sqlalchemy import text
+    from app.core.database import SessionLocal
+    from app.ml.serving_engine import serving_engine
+
+    db_ok = False
+    try:
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db_ok = True
+        db.close()
+    except Exception:
+        db_ok = False
+
+    ml_ok = serving_engine.ensure_loaded()
+    from app.services.timescale import timescale_health
+
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "app": settings.APP_NAME,
+        "database": "connected" if db_ok else "unavailable",
+        "timescaledb": timescale_health(),
+        "ml_service": "loaded" if ml_ok else "baseline_fallback",
+        "model_name": serving_engine.model_name,
+        "model_version": serving_engine.model_version,
+    }
+
+
+@app.get("/metrics")
+def metrics():
+    from app.ml.serving_engine import serving_engine
+    return {
+        "app": settings.APP_NAME,
+        "ml_loaded": serving_engine.loaded,
+        "ml_model": serving_engine.model_name,
+        "sarvam_configured": bool(settings.SARVAM_API_KEY),
+        "openweather_configured": bool(settings.OPENWEATHERMAP_API_KEY),
+        "tomorrowio_configured": bool(settings.TOMORROWIO_API_KEY),
+    }

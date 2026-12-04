@@ -4,17 +4,19 @@ import { usePathname, useRouter } from "next/navigation"
 import { useTranslation } from "react-i18next"
 import Box from "@mui/material/Box"
 import Drawer from "@mui/material/Drawer"
-import { LogOut, LayoutDashboard, Map, Plus, Activity, Sun, Settings, ChevronLeft, Sprout, FileText, CircleHelp } from "lucide-react"
+import { LogOut, LayoutDashboard, Map, Plus, Activity, Sun, Settings, ChevronLeft, Sprout, FileText, CircleHelp, MessageSquare } from "lucide-react"
 import { useLanguage } from "@/components/layout/i18n-provider"
 import { LanguageSelect } from "@/components/layout/language-select"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
+import { clearUserOfflineData } from "@/lib/offline-queue"
 
 const navItems = [
   { href: "/dashboard", icon: LayoutDashboard, labelKey: "nav.dashboard" },
   { href: "/fields", icon: Map, labelKey: "nav.myFields" },
+  { href: "/weather", icon: Sun, labelKey: "nav.weather" },
+  { href: "/chat", icon: MessageSquare, labelKey: "nav.askVerdant" },
   { href: "/readings", icon: Activity, labelKey: "nav.sensorReadings" },
   { href: "/guidance", icon: Sprout, labelKey: "nav.guidance" },
-  { href: "/weather", icon: Sun, labelKey: "nav.weather" },
   { href: "/reports", icon: FileText, labelKey: "nav.reports" },
 ]
 const bottomItems = [
@@ -34,7 +36,7 @@ export function AppSidebar({ collapsed = false, onToggle }: { collapsed?: boolea
   const router = useRouter()
   const supabase = useMemo(() => createBrowserSupabaseClient(), [])
   const pathname = usePathname()
-  const handleSignOut = async () => { await supabase.auth.signOut(); router.push("/auth/login") }
+  const handleSignOut = async () => { await clearUserOfflineData(); await supabase.auth.signOut(); router.push("/auth/login") }
   const renderItem = (item: { href: string; icon: typeof LayoutDashboard; labelKey: string }) => {
     const Icon = item.icon
     const active = isItemActive(pathname, item.href)

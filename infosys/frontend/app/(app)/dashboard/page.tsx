@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import Box from "@mui/material/Box"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "@/components/ui/link"
@@ -42,7 +43,14 @@ import { formatDate, formatDateTime } from "@/lib/utils"
 import { ageLabel, freshnessLabel } from "@/lib/status"
 import { fieldLocationLabel, getSelectedFieldId, setSelectedFieldId } from "@/lib/selected-field"
 import { NowBrief } from "@/components/dashboard/now-brief"
-import { SarvamChatbot } from "@/components/chatbot/sarvam-chatbot"
+import { FarmDailyBrief, type DailyBriefPayload } from "@/components/dashboard/farm-daily-brief"
+import { useRealtimeUpdates } from "@/hooks/useRealtimeUpdates"
+import { cacheUserPayload, getQueuedActions, readUserCachedPayload, syncPendingActions } from "@/lib/offline-queue"
+
+const SarvamChatbot = dynamic(
+  () => import("@/components/chatbot/sarvam-chatbot").then((m) => m.SarvamChatbot),
+  { ssr: false }
+)
 import type {
   DashboardAnalytics,
   DashboardSummary,
@@ -69,13 +77,19 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [chatOpen, setChatOpen] = useState(false)
+  const [dailyBrief, setDailyBrief] = useState<DailyBriefPayload | null>(null)
+  const [briefCached, setBriefCached] = useState(false)
+  const [briefCachedAt, setBriefCachedAt] = useState<string | null>(null)
+  const [pendingSyncCount, setPendingSyncCount] = useState(0)
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setError("")
+    const lang = (i18n.language || "en").slice(0, 2)
     try {
-      const [p, s, f, a, sc, fullFields] = await Promise.all([
+      const [p, briefRes, s, f, a, sc, fullFields] = await Promise.all([
         api.get<Profile>("/api/v1/auth/me").catch(() => null),
+        api.get<DailyBriefPayload>(`/api/v1/brief/today?lang=${lang}`).catch(() => null),
         api.get<DashboardSummary>("/api/v1/dashboard/summary"),
         api.get<FieldSummary[]>("/api/v1/dashboard/fields"),
         api.get<DashboardAnalytics>("/api/v1/analytics/dashboard").catch(() => null),
@@ -83,6 +97,23 @@ export default function DashboardPage() {
         api.get<Field[]>("/api/v1/fields/").catch(() => []),
       ])
       setProfile(p)
+      if (briefRes) {
+        setDailyBrief(briefRes)
+        setBriefCached(false)
+        setBriefCachedAt(null)
+        if (p?.id) {
+          cacheUserPayload(String(p.id), `daily_brief_${lang}`, briefRes).catch(() => {})
+        }
+      }
+      if (p?.id) {
+        await syncPendingActions(
+          (ep, method, payload) =>
+            method === "POST" ? api.post(ep, payload) : method === "PUT" ? api.put(ep, payload) : api.patch(ep, payload),
+          String(p.id)
+        ).catch(() => {})
+        const queued = await getQueuedActions(String(p.id)).catch(() => [])
+        setPendingSyncCount(queued.filter((q) => q.status !== "synced").length)
+      }
       setSummary(s)
       setFields(f)
       setLocations(fullFields)
@@ -93,11 +124,28 @@ export default function DashboardPage() {
       setAnalytics(a)
       setSchedule(sc)
     } catch (err: any) {
-      setError(err.message || t("errors.networkError"))
+      // Offline fallback: read user-scoped cached Daily Brief
+      const cached = await readUserCachedPayload<DailyBriefPayload>(
+        String(profile?.id || "anon"),
+        `daily_brief_${lang}`
+      ).catch(() => null)
+      if (cached) {
+        setDailyBrief(cached.data)
+        setBriefCached(true)
+        setBriefCachedAt(cached.cachedAt)
+      } else {
+        setError(err.message || t("errors.networkError"))
+      }
     } finally {
       setLoading(false)
     }
-  }, [t])
+  }, [t, i18n.language])
+
+  useRealtimeUpdates((ev) => {
+    if (ev.event_type === "field_reading_updated") {
+      loadData()
+    }
+  })
 
   useEffect(() => {
     loadData()
@@ -173,6 +221,15 @@ export default function DashboardPage() {
             {t("common.retry")}
           </Box>
         </Box>
+      )}
+
+      {dailyBrief && (
+        <FarmDailyBrief
+          brief={dailyBrief}
+          isCached={briefCached}
+          cachedAt={briefCachedAt}
+          pendingSyncCount={pendingSyncCount}
+        />
       )}
 
       <Box component="header" sx={{"display":"flex","flexDirection":"column","justifyContent":"space-between","gap":"12px","sm":{"flexDirection":"row","alignItems":"end"}}}>

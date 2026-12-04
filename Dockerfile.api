@@ -1,15 +1,11 @@
-FROM golang:1.24-alpine AS builder
-WORKDIR /app
-COPY infosys/api/go.mod infosys/api/go.sum ./
-RUN go mod download
-COPY infosys/api/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -o /verdant-api ./cmd/server
-
 FROM python:3.12-slim
+
 WORKDIR /app
-RUN pip install --no-cache-dir pillow numpy
-COPY --from=builder /verdant-api /app/verdant-api
-COPY services/vision /app/services/vision
-COPY services/ml-irrigation/benchmark_report.json /app/services/ml-irrigation/benchmark_report.json
+
+COPY infosys/backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt joblib
+
+COPY infosys/backend/ ./
+
 EXPOSE 8004
-CMD ["/app/verdant-api"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8004"]
