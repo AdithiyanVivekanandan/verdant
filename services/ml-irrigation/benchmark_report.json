@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29T18:38:38.126274+00:00",
+  "generated_at": "2026-12-07T09:59:42.005470+00:00",
   "dataset_hash": "6f6a6ad000fa8299",
   "feature_schema_version": "v2.0",
   "total_samples": 13815,
@@ -17,7 +17,7 @@
       "irrigation_rmse_mm": 3.673,
       "irrigation_r2": -0.239,
       "train_time_s": 0.0,
-      "inference_ms_per_sample": 8e-05,
+      "inference_ms_per_sample": 3e-05,
       "artifact_size_kb": 0.0
     },
     {
@@ -43,60 +43,64 @@
       "irrigation_rmse_mm": 0.003,
       "irrigation_r2": 1.0,
       "train_time_s": 0.0,
-      "inference_ms_per_sample": 3e-05,
+      "inference_ms_per_sample": 4e-05,
       "artifact_size_kb": 0.0
     },
     {
       "model": "RidgeLinear",
       "family": "linear_baseline",
-      "moisture_mae_pp": 3.26,
-      "moisture_rmse_pp": 5.099,
-      "moisture_r2": 0.8031,
+      "moisture_mae_pp": 3.266,
+      "moisture_rmse_pp": 5.105,
+      "moisture_r2": 0.8027,
       "irrigation_mae_mm": 1.341,
       "irrigation_rmse_mm": 1.971,
       "irrigation_r2": 0.6432,
-      "train_time_s": 0.037,
-      "inference_ms_per_sample": 0.0008,
-      "artifact_size_kb": 2.6
+      "train_time_s": 0.026,
+      "inference_ms_per_sample": 0.00065,
+      "artifact_size_kb": 2.6,
+      "beats_persistence_moisture": false
     },
     {
       "model": "RandomForest",
       "family": "tabular_ensemble",
-      "moisture_mae_pp": 3.669,
-      "moisture_rmse_pp": 5.714,
-      "moisture_r2": 0.7527,
+      "moisture_mae_pp": 3.38,
+      "moisture_rmse_pp": 5.531,
+      "moisture_r2": 0.7683,
       "irrigation_mae_mm": 0.345,
       "irrigation_rmse_mm": 1.275,
       "irrigation_r2": 0.8506,
-      "train_time_s": 1.319,
-      "inference_ms_per_sample": 0.01357,
-      "artifact_size_kb": 5038.2
+      "train_time_s": 1.48,
+      "inference_ms_per_sample": 0.0194,
+      "artifact_size_kb": 4714.4,
+      "beats_persistence_moisture": false
     },
     {
       "model": "HistGradientBoosting",
       "family": "tabular_gbdt",
-      "moisture_mae_pp": 3.685,
-      "moisture_rmse_pp": 5.831,
-      "moisture_r2": 0.7425,
+      "moisture_mae_pp": 3.442,
+      "moisture_rmse_pp": 5.516,
+      "moisture_r2": 0.7696,
       "irrigation_mae_mm": 0.361,
       "irrigation_rmse_mm": 1.3,
       "irrigation_r2": 0.8449,
-      "train_time_s": 0.641,
-      "inference_ms_per_sample": 0.00311,
-      "artifact_size_kb": 488.2
+      "train_time_s": 0.897,
+      "inference_ms_per_sample": 0.00296,
+      "artifact_size_kb": 494.8,
+      "beats_persistence_moisture": false
     },
     {
       "model": "GradientBoosting",
       "family": "tabular_gbdt",
-      "moisture_mae_pp": 3.405,
-      "moisture_rmse_pp": 5.603,
-      "moisture_r2": 0.7623,
+      "moisture_mae_pp": 3.159,
+      "moisture_rmse_pp": 5.25,
+      "moisture_r2": 0.7913,
       "irrigation_mae_mm": 0.331,
       "irrigation_rmse_mm": 1.007,
       "irrigation_r2": 0.9068,
-      "train_time_s": 10.566,
-      "inference_ms_per_sample": 0.00227,
-      "artifact_size_kb": 184.6
+      "train_time_s": 11.13,
+      "inference_ms_per_sample": 0.00217,
+      "artifact_size_kb": 187.9,
+      "beats_persistence_moisture": false
     },
     {
       "model": "PyTorchLSTM",
@@ -107,8 +111,8 @@
       "irrigation_mae_mm": 2.119,
       "irrigation_rmse_mm": 2.93,
       "irrigation_r2": 0.182,
-      "train_time_s": 3.31,
-      "inference_ms_per_sample": 0.00332,
+      "train_time_s": 3.051,
+      "inference_ms_per_sample": 0.00386,
       "artifact_size_kb": 74.4
     },
     {
@@ -120,8 +124,8 @@
       "irrigation_mae_mm": 0.99,
       "irrigation_rmse_mm": 1.993,
       "irrigation_r2": 0.6216,
-      "train_time_s": 5.199,
-      "inference_ms_per_sample": 0.00581,
+      "train_time_s": 7.592,
+      "inference_ms_per_sample": 0.00965,
       "artifact_size_kb": 58.4
     }
   ],
@@ -167,6 +171,9 @@
       "irrigation_mae_mm": 1.17
     }
   },
-  "promoted_production_run_id": "1d6c62a6-46a",
-  "promoted_primary_model": "GradientBoosting"
+  "promoted_production_run_id": "8b716a0e-3a2",
+  "mlflow_production_run_id": "3413de3834cc45a88af7709186303073",
+  "promoted_primary_model": "GradientBoosting",
+  "promoted_moisture_model": "PersistenceBaseline",
+  "promoted_timing_model": "RandomForestClassifier"
 }

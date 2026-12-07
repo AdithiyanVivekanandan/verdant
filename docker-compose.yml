@@ -15,6 +15,23 @@ services:
       timeout: 5s
       retries: 5
 
+  ml-irrigation:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    environment:
+      APP_ENV: "${APP_ENV:-development}"
+      ML_SERVICE_PORT: "8005"
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:-demo-token}"
+    ports:
+      - "8005:8005"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   api:
     build:
       context: .
@@ -22,24 +39,43 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
+      ml-irrigation:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
       APP_ENV: "${APP_ENV:-development}"
       PORT: "8004"
-      # Primary application database: Supabase PostgreSQL
       DATABASE_URL: "${DATABASE_URL}"
-      # Dedicated time-series store: TimescaleDB in Docker
       TIMESCALE_URL: "postgresql+psycopg2://${TIMESCALE_USER:-verdant}:${TIMESCALE_PASSWORD:-verdant}@timescaledb:5432/${TIMESCALE_DB:-verdant_ts}"
       SUPABASE_URL: "${SUPABASE_URL}"
-      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:-}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY}"
       SUPABASE_JWT_SECRET: "${SUPABASE_JWT_SECRET}"
       SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY}"
+      ML_SERVICE_URL: "http://ml-irrigation:8005"
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:-demo-token}"
       OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       OPENWEATHERMAP_API_KEY: "${OPENWEATHERMAP_API_KEY:-}"
       TOMORROWIO_API_KEY: "${TOMORROWIO_API_KEY:-}"
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+      APP_BASE_URL: "${APP_BASE_URL:-http://localhost:3000}"
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:alerts@verdant.local}"
+      TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID:-}"
+      TWILIO_AUTH_TOKEN: "${TWILIO_AUTH_TOKEN:-}"
+      TWILIO_FROM_NUMBER: "${TWILIO_FROM_NUMBER:-}"
+      TWILIO_MESSAGING_SERVICE_SID: "${TWILIO_MESSAGING_SERVICE_SID:-}"
+      TWILIO_STATUS_CALLBACK_URL: "${TWILIO_STATUS_CALLBACK_URL:-}"
+      SENDGRID_API_KEY: "${SENDGRID_API_KEY:-}"
+      SENDGRID_FROM_EMAIL: "${SENDGRID_FROM_EMAIL:-}"
+      SENDGRID_FROM_NAME: "${SENDGRID_FROM_NAME:-Verdant Alerts}"
+      SENDGRID_EVENT_WEBHOOK_SECRET: "${SENDGRID_EVENT_WEBHOOK_SECRET:-}"
+      NOTIFICATION_WORKER_ENABLED: "${NOTIFICATION_WORKER_ENABLED:-true}"
+      NOTIFICATION_MAX_ATTEMPTS: "${NOTIFICATION_MAX_ATTEMPTS:-5}"
+      NOTIFICATION_RETRY_BASE_SECONDS: "${NOTIFICATION_RETRY_BASE_SECONDS:-15}"
+      NOTIFICATION_RETRY_MAX_SECONDS: "${NOTIFICATION_RETRY_MAX_SECONDS:-900}"
     ports:
       - "8004:8004"
     healthcheck:

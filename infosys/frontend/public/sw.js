@@ -1,103 +1,142 @@
-const CACHE_NAME = "verdant-v3"
-const API_CACHE_NAME = "verdant-api-v1"
-const OFFLINE_URL = "/offline"
+// Verdant Offline-First Service Worker (Phase 6B PWA)
+const CACHE_NAME = 'verdant-shell-v2';
 const PRECACHE_URLS = [
-  OFFLINE_URL,
-  "/manifest.json",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-]
+	'/',
+	'/fields',
+	'/guidance',
+	'/weather',
+	'/readings',
+	'/reports',
+	'/chat',
+	'/offline',
+	'/manifest.webmanifest',
+	'/favicon.svg',
+	'/icon-192.png',
+	'/icon-512.png'
+];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)))
-    )
-  )
-  self.skipWaiting()
-})
+self.addEventListener('install', (event) => {
+	event.waitUntil(
+		caches
+			.open(CACHE_NAME)
+			.then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+			.then(() => self.skipWaiting())
+	);
+});
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME && key !== API_CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
-  )
-  self.clients.claim()
-})
+self.addEventListener('activate', (event) => {
+	event.waitUntil(
+		caches
+			.keys()
+			.then((keys) =>
+				Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+			)
+			.then(() => self.clients.claim())
+	);
+});
 
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "CLEAR_USER_CACHE") {
-    caches.delete(API_CACHE_NAME)
-  }
-})
+self.addEventListener('fetch', (event) => {
+	const req = event.request;
+	if (req.method !== 'GET') return;
 
-self.addEventListener("fetch", (event) => {
-  const { request } = event
-  if (request.method !== "GET") return
+	const url = new URL(req.url);
+	if (url.origin !== self.location.origin) return;
 
-  const url = new URL(request.url)
-  if (url.origin !== self.location.origin) return
+	// Never cache auth or vision photo payloads in SW HTTP cache
+	if (url.pathname.startsWith('/api/v1/auth') || url.pathname.startsWith('/api/v1/vision')) {
+		return;
+	}
 
-  // Network-first with cached fallback for key farm read endpoints (Daily Brief & Fields)
-  if (
-    url.pathname === "/api/v1/brief/today" ||
-    url.pathname === "/api/v1/fields/" ||
-    url.pathname === "/api/v1/decision/farm"
-  ) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone()
-            caches.open(API_CACHE_NAME).then((cache) => cache.put(request, clone))
-          }
-          return response
-        })
-        .catch(async () => {
-          const cached = await caches.match(request)
-          return cached || new Response(JSON.stringify({ offline: true }), {
-            status: 503,
-            headers: { "Content-Type": "application/json" },
-          })
-        })
-    )
-    return
-  }
+	// API GETs: Network-first with cached fallback for rural offline resilience
+	if (url.pathname.startsWith('/api/')) {
+		event.respondWith(
+			fetch(req)
+				.then((res) => {
+					if (res.ok) {
+						const copy = res.clone();
+						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+					}
+					return res;
+				})
+				.catch(() => caches.match(req))
+		);
+		return;
+	}
 
-  if (url.pathname.startsWith("/_next") || url.pathname.startsWith("/api")) {
-    return
-  }
+	// Page navigations: Network-first, fallback to cached route or /offline shell
+	if (req.mode === 'navigate') {
+		event.respondWith(
+			fetch(req)
+				.then((res) => {
+					if (res.ok) {
+						const copy = res.clone();
+						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+					}
+					return res;
+				})
+				.catch(async () => (await caches.match(req)) || (await caches.match('/offline')) || (await caches.match('/')))
+		);
+		return;
+	}
 
-  // Navigations: network-first with offline fallback
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match(OFFLINE_URL)
-        return cached || new Response("Offline", { status: 503 })
-      })
-    )
-    return
-  }
+	// Static JS/CSS/WASM/Icons: Stale-While-Revalidate
+	event.respondWith(
+		caches.match(req).then((cached) => {
+			const net = fetch(req)
+				.then((res) => {
+					if (res.ok) {
+						const copy = res.clone();
+						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+					}
+					return res;
+				})
+				.catch(() => cached);
+			return cached || net;
+		})
+	);
+});
 
-  // Static assets: cache-first with network fallback
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached
-      return fetch(request)
-        .then((response) => {
-          if (!response || response.status !== 200 || response.type !== "basic") {
-            return response
-          }
-          const clone = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
-          return response
-        })
-        .catch(() => new Response("Offline", { status: 503 }))
-    })
-  )
-})
+// Verdant M3 Web Push Notification Handlers
+self.addEventListener('push', (event) => {
+	let data = {};
+	try {
+		data = event.data ? event.data.json() : {};
+	} catch (e) {
+		data = { title: 'Verdant Alert', body: event.data ? event.data.text() : 'Field alert received' };
+	}
+	const title = data.title || 'Verdant Field Alert';
+	const options = {
+		body: data.body || 'Tap to view alert details.',
+		icon: data.icon || '/icon-192.png',
+		badge: '/icon-192.png',
+		tag: data.tag || 'verdant-alert',
+		data: data.data || { url: '/alerts' },
+		actions: [
+			{ action: 'open', title: 'Open Alert' },
+			{ action: 'ack', title: 'Acknowledge' }
+		]
+	};
+	event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	const notifData = event.notification.data || {};
+	let targetUrl = notifData.url || '/alerts';
+	if (event.action === 'ack' && notifData.alert_id) {
+		targetUrl = `/alerts?id=${encodeURIComponent(notifData.alert_id)}&ack=1`;
+	}
+	event.waitUntil(
+		clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+			for (const client of windowClients) {
+				if ('focus' in client) {
+					client.navigate(targetUrl);
+					return client.focus();
+				}
+			}
+			if (clients.openWindow) {
+				return clients.openWindow(targetUrl);
+			}
+		})
+	);
+});

@@ -1,15 +1,17 @@
-import Box from "@mui/material/Box"
+import Link from "next/link"
+
 export default function OfflinePage() {
   return (
-    <Box component="main" sx={{"display":"flex","minHeight":"100vh","flexDirection":"column","alignItems":"center","justifyContent":"center","gap":"16px","p":"32px"}}>
-      <Box component="h1" sx={{"fontSize":24,"fontWeight":600}}>You are offline</Box>
-      <Box component="p" sx={{"color":"var(--mui-palette-text-secondary)"}}>
-        Verdant could not reach the network. Cached pages remain available, and
-        your data will sync automatically once the connection returns.
-      </Box>
-      <Box component="a" href="/dashboard" sx={{"fontSize":14,"color":"var(--mui-palette-primary-main)","textDecoration":"underline"}}>
-        Try again
-      </Box>
-    </Box>
+    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-page)] px-4">
+      <div className="v-card p-6 max-w-md text-center space-y-3">
+        <h1 className="font-editorial text-[22px] font-semibold">You are offline</h1>
+        <p className="text-[13.5px] text-[var(--text-secondary)]">
+          Check your internet connection and try again. Cached farm data remains available when you return online.
+        </p>
+        <Link href="/" className="inline-block px-4 py-2 rounded-lg bg-[var(--accent)] text-white text-[13px] font-semibold">
+          Retry Home
+        </Link>
+      </div>
+    </div>
   )
 }

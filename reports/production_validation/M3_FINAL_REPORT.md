@@ -1,0 +1,17 @@
+# M3 Final Production Validation Report — PWA & Multi-Channel Notifications
+
+**Milestone Status:** `PARTIAL` / `BLOCKED` on live external provider delivery (all local/PostgreSQL alert engine, routing, durable queue, webhook verification, and PWA UI components are `COMPLETE` and verified; live Android Chrome Web Push, Twilio SMS, and SendGrid email delivery are `BLOCKED` due to missing credentials and HTTPS domain).
+
+## Requirement Matrix
+
+| Requirement | Status | Evidence / Component |
+|---|---|---|
+| M3 PostgreSQL schema & migrations | **COMPLETE** | [001_m3_notifications.sql](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/db/migrations/001_m3_notifications.sql) applied (`m3_schema_migrations`). |
+| ML Alert Engine (thresholds, hysteresis, cooldown, dedup, confidence/freshness gates) | **COMPLETE** | [alert_engine.py](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/services/alert_engine.py) — Verified in `test_m3_notifications.py` on both SQLite & PostgreSQL 16 (5/5 passed). |
+| Durable PostgreSQL queue, `SKIP LOCKED`, backoff, dead-letter, crash recovery | **COMPLETE** | [notification_worker.py](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/services/notification_worker.py) — Verified in `test_worker_retry_dead_letter_crash_recovery_and_fallback` on PostgreSQL 16. |
+| Routing engine, quiet hours, supervisor scope, push-to-SMS fallback | **COMPLETE** | [notification_orchestrator.py](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/services/notification_orchestrator.py) — Verified in `test_routing_push_sms_supervisor_and_quiet_hours`. |
+| Webhook signature validation & duplicate event suppression | **COMPLETE** | [providers.py](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/services/providers.py) & [notifications.py](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/backend/app/api/v1/endpoints/notifications.py) — Verified in `test_phone_normalization_and_webhooks` (mocked payloads). |
+| Next.js PWA Notification Centre, Threshold Config, Preferences, Supervisor UI, SW Push | **COMPLETE** | [alerts/page.tsx](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/frontend/app/alerts/page.tsx), [FieldAlertConfigCard.tsx](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/frontend/components/FieldAlertConfigCard.tsx), [settings/page.tsx](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/frontend/app/settings/page.tsx), [supervisor/page.tsx](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/frontend/app/supervisor/page.tsx), [sw.js](file:///home/r1phun73r/Documents/College-year-3/internship/infosys/frontend/public/sw.js) — `next build` passed (24/24 routes), all routes return HTTP 200. |
+| Live Web Push on Android Chrome over HTTPS | **BLOCKED** | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` not configured and deployment is HTTP `localhost:3000` (HTTPS required for production Android Chrome Push). |
+| Live Twilio Sandbox SMS & DLT delivery | **BLOCKED** | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` / `TWILIO_MESSAGING_SERVICE_SID`, and India DLT IDs not configured in `.env`. |
+| Live SendGrid Email inbox delivery | **BLOCKED** | `SENDGRID_API_KEY`, verified `SENDGRID_FROM_EMAIL`, and `SENDGRID_EVENT_WEBHOOK_SECRET` not configured in `.env`. |

@@ -100,7 +100,12 @@ class InferenceEngine:
             raise RuntimeError("Trained irrigation models not found; run train_benchmark.py first")
 
         vec = build_feature_vector(payload).reshape(1, -1)
-        m24 = float(np.clip(self.bundle["moisture"].predict(vec)[0], 0.0, 100.0))
+        m_raw = float(self.bundle["moisture"].predict(vec)[0])
+        if self.bundle.get("moisture_target_mode") == "residual_delta":
+            m_now = float(payload.get("moisture_now") if payload.get("moisture_now") is not None else payload.get("soil_moisture_pct", 30.0))
+            m24 = float(np.clip(m_now + m_raw, 0.0, 100.0))
+        else:
+            m24 = float(np.clip(m_raw, 0.0, 100.0))
         irr_mm = float(np.clip(self.bundle["irrigation"].predict(vec)[0], 0.0, 45.0))
 
         crop_meta = resolve_crop_stage(
@@ -302,4 +307,5 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("ML_SERVICE_PORT", "8005"))
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    host = os.getenv("ML_SERVICE_HOST", "0.0.0.0")
+    uvicorn.run(app, host=host, port=port)

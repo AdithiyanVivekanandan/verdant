@@ -1,50 +1,40 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import (
-    auth,
-    fields,
-    sensors,
-    weather,
-    dashboard,
-    guidance,
-    irrigation,
-    analytics,
-    ml,
-    decision,
-    brief,
-    copilot,
-    realtime,
+
+from app.api.v1.endpoints.auth import router as auth_router
+from app.api.v1.endpoints.fields_sensors import fields_router, sensors_router
+from app.api.v1.endpoints.dashboard_weather import dashboard_router, weather_router
+from app.api.v1.endpoints.irrigation_analytics_ml import (
+    guidance_router,
+    analytics_router,
+    irrigation_router,
+    ml_router,
 )
-from app.api.v1.endpoints.platform_extras import (
+from app.api.v1.endpoints.brief_decision_copilot import (
+    decision_router,
+    brief_router,
+    copilot_router,
     conversations_router,
-    memory_router,
-    knowledge_router,
-    tasks_router,
-    agent_router,
-    agronomy_router,
     vision_router,
-    ops_router,
 )
+from app.api.v1.endpoints.full_parity import parity_router
+from app.api.v1.endpoints.notifications import notifications_router, webhooks_router
 
 api_router = APIRouter()
-api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
-api_router.include_router(fields.router, prefix="/fields", tags=["fields"])
-api_router.include_router(sensors.router, prefix="/sensors", tags=["sensors"])
-api_router.include_router(weather.router, prefix="/weather", tags=["weather"])
-api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
-api_router.include_router(guidance.router, prefix="/guidance", tags=["guidance"])
-api_router.include_router(irrigation.router, prefix="/irrigation", tags=["irrigation"])
-api_router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
-api_router.include_router(ml.router, prefix="/ml", tags=["ml"])
-api_router.include_router(decision.router, prefix="/decision", tags=["decision"])
-api_router.include_router(brief.router, prefix="/brief", tags=["brief"])
-api_router.include_router(copilot.router, prefix="/copilot", tags=["copilot"])
-api_router.include_router(copilot.router, prefix="/ai", tags=["ai"])
-api_router.include_router(realtime.router, prefix="/realtime", tags=["realtime"])
+api_router.include_router(auth_router, prefix="/auth", tags=["auth"])
+api_router.include_router(fields_router, prefix="/fields", tags=["fields"])
+api_router.include_router(sensors_router, prefix="/sensors", tags=["sensors"])
+api_router.include_router(dashboard_router, prefix="/dashboard", tags=["dashboard"])
+api_router.include_router(weather_router, prefix="/weather", tags=["weather"])
+api_router.include_router(guidance_router, prefix="/guidance", tags=["guidance"])
+api_router.include_router(analytics_router, prefix="/analytics", tags=["analytics"])
+api_router.include_router(irrigation_router, prefix="/irrigation", tags=["irrigation"])
+api_router.include_router(ml_router, prefix="/ml", tags=["ml"])
+api_router.include_router(decision_router, prefix="/decision", tags=["decision"])
+api_router.include_router(brief_router, prefix="/brief", tags=["brief"])
+api_router.include_router(copilot_router, prefix="/copilot", tags=["copilot"])
+api_router.include_router(copilot_router, prefix="/ai", tags=["ai"])
 api_router.include_router(conversations_router, prefix="/conversations", tags=["conversations"])
-api_router.include_router(memory_router, prefix="/memory", tags=["memory"])
-api_router.include_router(knowledge_router, prefix="/knowledge", tags=["knowledge"])
-api_router.include_router(tasks_router, prefix="/tasks", tags=["tasks"])
-api_router.include_router(agent_router, prefix="/agent", tags=["agent"])
-api_router.include_router(agronomy_router, prefix="/agronomy", tags=["agronomy"])
 api_router.include_router(vision_router, prefix="/vision", tags=["vision"])
-api_router.include_router(ops_router, prefix="/ops", tags=["ops"])
+api_router.include_router(parity_router, tags=["parity"])
+api_router.include_router(notifications_router, tags=["notifications"])
+api_router.include_router(webhooks_router, tags=["webhooks"])

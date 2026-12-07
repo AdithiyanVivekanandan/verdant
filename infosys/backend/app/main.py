@@ -1,101 +1,68 @@
-from fastapi import FastAPI, Request
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.api.v1.api import api_router
-from app.core.rate_limit import RateLimitMiddleware
+from app.api.v1.endpoints.notifications import compute_notification_health
+from app.core.config import settings
+from app.core.database import Base, engine, get_db
+from app.db.migrate import run_migrations
+from app.services.notification_worker import notification_worker_loop
+from app.services.timescale import timescale_health
 
-app = FastAPI(title=settings.APP_NAME, version="1.0.0")
-
-
-@app.exception_handler(SQLAlchemyError)
-async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
-    # Never leak raw database errors to the client.
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Database error"},
-    )
+run_migrations(engine)
+Base.metadata.create_all(bind=engine, checkfirst=True)
 
 
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception):
-    # Avoid exposing internals in production.
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
-    )
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = asyncio.Event()
+    worker_task = None
+    if settings.NOTIFICATION_WORKER_ENABLED:
+        worker_task = asyncio.create_task(notification_worker_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if worker_task is not None:
+            try:
+                await asyncio.wait_for(worker_task, timeout=3.0)
+            except Exception:
+                worker_task.cancel()
 
 
-# Rate limiting: tighter on auth endpoints, general limit elsewhere.
-app.add_middleware(
-    RateLimitMiddleware,
-    limit=120,
-    window_seconds=60,
-    path_limits={
-        "/api/v1/auth/profile": (10, 60),
-        "/api/v1/auth/logout": (10, 60),
-        "/api/v1/sensors/": (30, 60),
-        "/api/v1/fields/": (30, 60),
-    },
-)
+app = FastAPI(title=settings.APP_NAME, version="2.0.0", lifespan=lifespan)
 
 cors_origins = settings.cors_origin_list
-allow_credentials = "*" not in cors_origins
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=allow_credentials,
+    allow_credentials="*" not in cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(api_router, prefix="/api/v1")
 
+
 @app.get("/health")
 def health():
     return {"status": "ok", "app": settings.APP_NAME}
 
 
-@app.get("/api/v1/health/detailed")
-def health_detailed():
-    from sqlalchemy import text
-    from app.core.database import SessionLocal
-    from app.ml.serving_engine import serving_engine
-
-    db_ok = False
-    try:
-        db = SessionLocal()
-        db.execute(text("SELECT 1"))
-        db_ok = True
-        db.close()
-    except Exception:
-        db_ok = False
-
-    ml_ok = serving_engine.ensure_loaded()
-    from app.services.timescale import timescale_health
-
-    return {
-        "status": "ok" if db_ok else "degraded",
-        "app": settings.APP_NAME,
-        "database": "connected" if db_ok else "unavailable",
-        "timescaledb": timescale_health(),
-        "ml_service": "loaded" if ml_ok else "baseline_fallback",
-        "model_name": serving_engine.model_name,
-        "model_version": serving_engine.model_version,
-    }
-
-
 @app.get("/metrics")
 def metrics():
-    from app.ml.serving_engine import serving_engine
+    return {"app": settings.APP_NAME, "status": "ok"}
+
+
+@app.get("/api/v1/health/detailed")
+def health_detailed(db: Session = Depends(get_db)):
     return {
+        "status": "ok",
         "app": settings.APP_NAME,
-        "ml_loaded": serving_engine.loaded,
-        "ml_model": serving_engine.model_name,
-        "sarvam_configured": bool(settings.SARVAM_API_KEY),
-        "openweather_configured": bool(settings.OPENWEATHERMAP_API_KEY),
-        "tomorrowio_configured": bool(settings.TOMORROWIO_API_KEY),
+        "timescaledb": timescale_health(),
+        "notifications": compute_notification_health(db),
     }

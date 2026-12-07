@@ -7,10 +7,10 @@
 **/.svelte-kit
 **/__pycache__
 **/*.pyc
+**/.next
+**/venv
 services/vision/datasets
 services/ml-irrigation/registry/*.db
-infosys/frontend
-infosys/backend
 infosys/runs
 infosys/replay_preview
 dataset
