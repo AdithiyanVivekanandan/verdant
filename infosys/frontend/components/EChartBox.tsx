@@ -7,10 +7,12 @@ export function EChartBox({
   option,
   height = 280,
   className = "",
+  description,
 }: {
   option: echarts.EChartsCoreOption
   height?: number
   className?: string
+  description?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<echarts.ECharts | null>(null)
@@ -21,8 +23,6 @@ export function EChartBox({
 
     const chart = echarts.init(el)
     chartRef.current = chart
-    chart.setOption(option, true)
-
     const ro = new ResizeObserver(() => {
       chart.resize()
     })
@@ -41,5 +41,5 @@ export function EChartBox({
     }
   }, [option])
 
-  return <div ref={containerRef} style={{ height }} className={`w-full ${className}`} />
+  return <div ref={containerRef} role={description ? "img" : undefined} aria-label={description} style={{ height }} className={`w-full ${className}`} />
 }

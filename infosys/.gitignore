@@ -27,6 +27,14 @@ test_*.py
 *.spec.ts
 *.spec.tsx
 pytest.ini
+!/backend/tests/
+!/backend/tests/test_dynamic_farm_data.py
+!/backend/tests/test_api_1to1.py
+!/backend/tests/test_email_failover.py
+!/backend/tests/test_m3_notifications.py
+!/backend/tests/test_m3_speech.py
+!/backend/tests/test_m3_channel_providers.py
+!/backend/tests/test_phase1_alert_engine.py
 
 # Python build and package output.
 build/

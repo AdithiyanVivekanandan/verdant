@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import extract_user_id
 from app.models import Profile
+from app.services.providers import normalize_phone_e164
 
 router = APIRouter()
 
@@ -29,6 +30,7 @@ def _serialize_profile(p: Profile) -> dict:
         "supabase_user_id": str(p.supabase_user_id),
         "full_name": p.full_name,
         "email": p.email,
+        "phone_e164": p.phone_e164,
         "preferred_language": p.preferred_language,
         "theme_preference": p.theme_preference,
         "location_label": p.location_label,
@@ -42,13 +44,15 @@ def _serialize_profile(p: Profile) -> dict:
 
 
 class LoginRequest(BaseModel):
-    email: str
+    identifier: Optional[str] = None
+    email: Optional[str] = None
     password: str
 
 
 class RegisterRequest(BaseModel):
     email: str
     password: str
+    phone_number: str
     full_name: str = ""
     preferred_language: str = "en"
 
@@ -110,11 +114,13 @@ async def ensure_profile(
     lang = meta.get("preferred_language")
     if lang not in ALLOWED_LANGS:
         lang = "en"
+    phone_e164 = meta.get("phone_e164") or None
     created = Profile(
         id=uuid4(),
         supabase_user_id=user_uuid,
         full_name=full_name,
         email=email,
+        phone_e164=phone_e164,
         preferred_language=lang,
     )
     db.add(created)
@@ -123,11 +129,57 @@ async def ensure_profile(
     return _serialize_profile(created)
 
 
+def _sync_profile_from_supabase_user(
+    db: Session,
+    *,
+    user_id_str: str,
+    email: str,
+    full_name: str = "",
+    preferred_language: str = "en",
+    phone_e164: Optional[str] = None,
+) -> None:
+    try:
+        user_uuid = UUID(user_id_str)
+    except (ValueError, TypeError):
+        return
+    lang = preferred_language if preferred_language in ALLOWED_LANGS else "en"
+    existing = db.query(Profile).filter(Profile.supabase_user_id == user_uuid).first()
+    if existing:
+        if phone_e164 and not existing.phone_e164:
+            existing.phone_e164 = phone_e164
+            db.commit()
+        return
+    resolved_name = full_name.strip() or (email.split("@")[0] if email else "User")
+    created = Profile(
+        id=uuid4(),
+        supabase_user_id=user_uuid,
+        full_name=resolved_name,
+        email=email,
+        phone_e164=phone_e164,
+        preferred_language=lang,
+    )
+    db.add(created)
+    db.commit()
+
+
 @router.post("/login")
-async def auth_login(payload: LoginRequest):
-    email = payload.email.strip()
-    if not email or not payload.password:
-        raise HTTPException(status_code=422, detail="Email and password are required")
+async def auth_login(payload: LoginRequest, db: Session = Depends(get_db)):
+    raw_identifier = (payload.identifier or payload.email or "").strip()
+    if not raw_identifier or not payload.password:
+        raise HTTPException(status_code=422, detail="Email or mobile number and password are required")
+
+    if "@" in raw_identifier:
+        login_email = raw_identifier
+    else:
+        try:
+            normalized_phone = normalize_phone_e164(raw_identifier)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Enter a valid email address or mobile number") from exc
+        profile = db.query(Profile).filter(Profile.phone_e164 == normalized_phone).first()
+        if not profile or not profile.email:
+            raise HTTPException(status_code=401, detail="Invalid mobile number or password")
+        login_email = profile.email
+
     if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
         raise HTTPException(status_code=503, detail="Authentication provider not configured")
     url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/token?grant_type=password"
@@ -135,20 +187,40 @@ async def auth_login(payload: LoginRequest):
         resp = await client.post(
             url,
             headers={"Content-Type": "application/json", "apikey": settings.SUPABASE_ANON_KEY},
-            json={"email": email, "password": payload.password},
+            json={"email": login_email, "password": payload.password},
         )
     data = resp.json()
     if resp.status_code != 200:
-        msg = data.get("error_description") or data.get("msg") or "Invalid email or password"
+        msg = data.get("error_description") or data.get("msg") or "Invalid credentials"
         raise HTTPException(status_code=401, detail=msg)
+
+    user_obj = data.get("user") or {}
+    if user_obj.get("id"):
+        meta = user_obj.get("user_metadata") or {}
+        _sync_profile_from_supabase_user(
+            db,
+            user_id_str=str(user_obj["id"]),
+            email=user_obj.get("email") or login_email,
+            full_name=str(meta.get("full_name") or ""),
+            preferred_language=str(meta.get("preferred_language") or "en"),
+            phone_e164=meta.get("phone_e164") or None,
+        )
     return data
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def auth_register(payload: RegisterRequest):
+async def auth_register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = payload.email.strip()
-    if not email or len(payload.password) < 6:
+    if not email or "@" not in email or len(payload.password) < 6:
         raise HTTPException(status_code=422, detail="Valid email and password (min 6 chars) are required")
+    try:
+        normalized_phone = normalize_phone_e164(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if db.query(Profile).filter(Profile.phone_e164 == normalized_phone).first():
+        raise HTTPException(status_code=409, detail="An account with this mobile number already exists")
+
     if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
         raise HTTPException(status_code=503, detail="Authentication provider not configured")
     lang = payload.preferred_language if payload.preferred_language in ALLOWED_LANGS else "en"
@@ -160,13 +232,29 @@ async def auth_register(payload: RegisterRequest):
             json={
                 "email": email,
                 "password": payload.password,
-                "data": {"full_name": payload.full_name.strip(), "preferred_language": lang},
+                "data": {
+                    "full_name": payload.full_name.strip(),
+                    "preferred_language": lang,
+                    "phone_e164": normalized_phone,
+                },
             },
         )
     data = resp.json()
     if resp.status_code >= 400:
         msg = data.get("msg") or data.get("error_description") or "Registration failed"
         raise HTTPException(status_code=resp.status_code, detail=msg)
+
+    user_obj = data.get("user") or data
+    user_id = user_obj.get("id") if isinstance(user_obj, dict) else None
+    if user_id:
+        _sync_profile_from_supabase_user(
+            db,
+            user_id_str=str(user_id),
+            email=email,
+            full_name=payload.full_name,
+            preferred_language=lang,
+            phone_e164=normalized_phone,
+        )
     return data
 
 

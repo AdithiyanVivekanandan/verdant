@@ -118,9 +118,9 @@ def compute_crop_growth_stage(
 ) -> dict[str, Any]:
     """Automatically track current crop growth stage from sowing date and crop lifecycle."""
     c = (crop_type or "tomato").strip().lower()
-    total_days = CROP_CYCLES_DAYS.get(c, 110)
+    total_days = CROP_CYCLES_DAYS.get(c)
 
-    if sowing_date is not None:
+    if sowing_date is not None and total_days is not None:
         sd = sowing_date if sowing_date.tzinfo is not None else sowing_date.replace(tzinfo=timezone.utc)
         days_elapsed = max(1, (datetime.now(timezone.utc) - sd).days)
         frac = min(1.0, days_elapsed / float(total_days))
@@ -147,29 +147,14 @@ def compute_crop_growth_stage(
             "days_to_next_stage": days_to_next,
         }
 
-    # Estimate progress from declared fallback stage
-    fb = (fallback_stage or "vegetative").strip().lower()
-    est_frac = 0.35
-    stage_name = "Vegetative"
-    next_stage = "Flowering"
-    if "init" in fb or "seed" in fb:
-        est_frac, stage_name, next_stage = 0.12, "Initial / Seedling", "Vegetative"
-    elif "flower" in fb:
-        est_frac, stage_name, next_stage = 0.60, "Flowering", "Fruiting / Grain Fill"
-    elif "fruit" in fb or "grain" in fb:
-        est_frac, stage_name, next_stage = 0.80, "Fruiting / Grain Fill", "Maturity / Harvest"
-    elif "matur" in fb or "harvest" in fb:
-        est_frac, stage_name, next_stage = 0.94, "Maturity / Harvest", "Post-Harvest Rotation"
-
-    days_elapsed = int(round(est_frac * total_days))
     return {
-        "current_stage": stage_name,
+        "current_stage": fallback_stage,
         "auto_tracked": False,
-        "days_since_sowing": days_elapsed,
+        "days_since_sowing": None,
         "total_cycle_days": total_days,
-        "progress_pct": round(est_frac * 100.0, 1),
-        "next_stage": next_stage,
-        "days_to_next_stage": max(1, int(round(0.15 * total_days))),
+        "progress_pct": None,
+        "next_stage": None,
+        "days_to_next_stage": None,
     }
 
 
@@ -177,8 +162,10 @@ def evaluate_soil_ph(crop_type: str, ph: Optional[float], soil_type: str = "loam
     """Evaluate soil pH against crop optimal band and provide actionable guidance."""
     c = (crop_type or "tomato").strip().lower()
     opt_low, opt_high = CROP_PH_BANDS.get(c, (6.0, 7.2))
-    effective_ph = ph if ph is not None else DEFAULT_SOIL_PH.get((soil_type or "loam").strip().lower(), 6.5)
-    is_estimated = ph is None
+    if ph is None:
+        return {"ph": None, "estimated": False, "optimal_min": opt_low, "optimal_max": opt_high,
+                "status": "unknown", "advice": "A measured soil pH result is needed."}
+    effective_ph = ph
 
     if effective_ph < opt_low - 0.5:
         status_code = "acidic"
@@ -198,7 +185,7 @@ def evaluate_soil_ph(crop_type: str, ph: Optional[float], soil_type: str = "loam
 
     return {
         "ph": round(float(effective_ph), 2),
-        "estimated": is_estimated,
+        "estimated": False,
         "optimal_min": opt_low,
         "optimal_max": opt_high,
         "status": status_code,
@@ -244,8 +231,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "low",
         "water_mm": 320,
         "soils": ["loam", "clay loam", "sandy loam"],
-        "yield_t_acre": 0.65,
-        "net_profit_inr_acre": 28500,
         "cycle_days": 75,
         "benefit": "Fixes atmospheric nitrogen (+25–35 kg N/ha) and breaks cereal/solanaceous pest cycles.",
     },
@@ -257,8 +242,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 520,
         "soils": ["loam", "sandy loam", "clay loam"],
-        "yield_t_acre": 14.5,
-        "net_profit_inr_acre": 72000,
         "cycle_days": 110,
         "benefit": "High-value horticultural crop with strong market return under drip/scheduled irrigation.",
     },
@@ -270,8 +253,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "low-medium",
         "water_mm": 400,
         "soils": ["sandy loam", "sandy", "loam"],
-        "yield_t_acre": 1.15,
-        "net_profit_inr_acre": 38000,
         "cycle_days": 115,
         "benefit": "Nitrogen-fixing oilseed ideal for light/loamy soils with moderate water availability.",
     },
@@ -283,8 +264,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 500,
         "soils": ["loam", "clay loam", "sandy loam"],
-        "yield_t_acre": 2.8,
-        "net_profit_inr_acre": 34000,
         "cycle_days": 105,
         "benefit": "Responsive to balanced moisture and builds biomass; rotates well after legumes or vegetables.",
     },
@@ -296,8 +275,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 580,
         "soils": ["clay loam", "clay", "loam"],
-        "yield_t_acre": 1.0,
-        "net_profit_inr_acre": 42000,
         "cycle_days": 160,
         "benefit": "Deep-rooted fiber crop suited to heavier soils and slightly alkaline pH.",
     },
@@ -309,10 +286,8 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 450,
         "soils": ["loam", "sandy loam"],
-        "yield_t_acre": 10.5,
-        "net_profit_inr_acre": 64000,
         "cycle_days": 120,
-        "benefit": "High profit per acre in well-drained loam with frequent light irrigation.",
+        "benefit": "Grows in well-drained loam with frequent light irrigation.",
     },
     {
         "crop": "Chickpea",
@@ -322,8 +297,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "low",
         "water_mm": 280,
         "soils": ["clay loam", "loam", "sandy loam"],
-        "yield_t_acre": 0.9,
-        "net_profit_inr_acre": 31000,
         "cycle_days": 100,
         "benefit": "Drought-resilient legume that thrives on residual soil moisture and enriches soil N.",
     },
@@ -335,8 +308,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 450,
         "soils": ["loam", "clay loam", "clay"],
-        "yield_t_acre": 2.1,
-        "net_profit_inr_acre": 32000,
         "cycle_days": 120,
         "benefit": "Reliable staple rotation crop after paddy or legumes with predictable water demand.",
     },
@@ -348,8 +319,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "medium",
         "water_mm": 380,
         "soils": ["loam", "sandy loam"],
-        "yield_t_acre": 9.0,
-        "net_profit_inr_acre": 52000,
         "cycle_days": 65,
         "benefit": "Fast 65-day harvest cycle maximizing seasonal turnover and water-use efficiency.",
     },
@@ -361,8 +330,6 @@ CROP_CATALOG: list[dict[str, Any]] = [
         "water_need": "high",
         "water_mm": 1100,
         "soils": ["clay", "clay loam", "loam"],
-        "yield_t_acre": 2.6,
-        "net_profit_inr_acre": 36000,
         "cycle_days": 130,
         "benefit": "Best suited for high-moisture clay/clay-loam fields with abundant water supply.",
     },
@@ -396,15 +363,15 @@ def predict_next_best_crops(
     water_budget_litres: Optional[float] = None,
     rainfall_7d_mm: float = 0.0,
 ) -> list[dict[str, Any]]:
-    """Rank top 3 next-best crops for rotation, soil pH, water fit, yield, and profit."""
+    """Rank top 3 next-best crops for rotation, soil pH, and water fit."""
     cur_lower = (current_crop or "").strip().lower()
     cur_family = CROP_FAMILY_MAP.get(cur_lower, "other")
     soil_lower = (soil_type or "loam").strip().lower()
 
     # Estimate daily water availability per acre
-    budget_per_acre = (water_budget_litres / max(0.2, area_acres)) if water_budget_litres else 12000.0
-    water_rich = avg_moisture >= 42.0 or rainfall_7d_mm >= 25.0 or budget_per_acre >= 18000.0
-    water_scarce = avg_moisture < 30.0 and rainfall_7d_mm < 5.0 and budget_per_acre < 9000.0
+    budget_per_acre = water_budget_litres / area_acres if water_budget_litres is not None and area_acres > 0 else None
+    water_rich = avg_moisture >= 42.0 or rainfall_7d_mm >= 25.0 or (budget_per_acre is not None and budget_per_acre >= 18000.0)
+    water_scarce = avg_moisture < 30.0 and rainfall_7d_mm < 5.0 and (budget_per_acre is not None and budget_per_acre < 9000.0)
 
     scored: list[dict[str, Any]] = []
     for item in CROP_CATALOG:
@@ -447,22 +414,12 @@ def predict_next_best_crops(
         elif item["water_need"] in {"low-medium", "medium"}:
             score += 5.0
 
-        # 5. Profit boost (normalized)
-        profit_bonus = min(8.0, item["net_profit_inr_acre"] / 10000.0)
-        score += profit_bonus
-
         final_score = int(round(max(25.0, min(98.0, score))))
-        est_total_profit = int(round(item["net_profit_inr_acre"] * max(0.2, area_acres)))
-        est_total_yield = round(item["yield_t_acre"] * max(0.2, area_acres), 2)
 
         scored.append({
             "crop": item["crop"],
             "family": item["family"],
             "match_score": final_score,
-            "expected_yield_t_acre": item["yield_t_acre"],
-            "expected_total_yield_tonnes": est_total_yield,
-            "estimated_profit_inr_acre": item["net_profit_inr_acre"],
-            "estimated_total_profit_inr": est_total_profit,
             "water_need": item["water_need"],
             "water_mm_season": item["water_mm"],
             "cycle_days": item["cycle_days"],
@@ -471,5 +428,5 @@ def predict_next_best_crops(
             "agronomic_benefit": item["benefit"],
         })
 
-    scored.sort(key=lambda x: (x["match_score"], x["estimated_profit_inr_acre"]), reverse=True)
+    scored.sort(key=lambda x: x["match_score"], reverse=True)
     return scored[:3]

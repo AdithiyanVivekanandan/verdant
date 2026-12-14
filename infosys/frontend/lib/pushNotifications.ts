@@ -1,3 +1,4 @@
+import { registerServiceWorker } from "@/lib/serviceWorker"
 import { api } from "@/lib/api"
 
 export type PushPermissionState = "granted" | "denied" | "default" | "unsupported"
@@ -53,14 +54,29 @@ export async function subscribeBrowserPush(deviceLabel = ""): Promise<{
     return { ok: false, reason: "Server VAPID public key is not configured yet." }
   }
 
-  const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" })
-  await navigator.serviceWorker.ready
+  await registerServiceWorker()
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => reject(new Error("Browser notifications could not start. Reload and try again.")), 8000)
+    }),
+  ]).finally(() => clearTimeout(deadline))
 
+  const applicationServerKey = urlBase64ToUint8Array(vapid.public_key)
   let sub = await registration.pushManager.getSubscription()
+  const previousKey = sub?.options.applicationServerKey
+  if (previousKey) {
+    const key = new Uint8Array(previousKey)
+    if (key.length !== applicationServerKey.length || key.some((byte, index) => byte !== applicationServerKey[index])) {
+      await unsubscribeBrowserPush()
+      sub = null
+    }
+  }
   if (!sub) {
     sub = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapid.public_key) as BufferSource,
+      applicationServerKey: applicationServerKey as BufferSource,
     })
   }
 
@@ -81,7 +97,12 @@ export async function unsubscribeBrowserPush(): Promise<void> {
   const sub = await reg.pushManager.getSubscription()
   if (sub) {
     const endpoint = sub.endpoint
-    await sub.unsubscribe()
-    await api.del(`/api/v1/notifications/push/subscribe?endpoint=${encodeURIComponent(endpoint)}`)
+    try {
+      await api.del(`/api/v1/notifications/push/subscribe?endpoint=${encodeURIComponent(endpoint)}`, {
+        signal: AbortSignal.timeout(5000),
+      })
+    } finally {
+      await sub.unsubscribe()
+    }
   }
 }

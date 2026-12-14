@@ -1,6 +1,8 @@
 # Verdant — Smart Irrigation & Agronomic Intelligence Platform
 
-Verdant is a comprehensive, production-grade precision irrigation and agronomic intelligence platform designed for smallholder and multi-crop farmers. It combines real-time soil moisture telemetry, FAO-56 root zone depletion arithmetic, weather forecasts, embedded machine learning forecasting models, and a multilingual AI copilot powered by Ollama and Sarvam AI.
+Verdant is a comprehensive, production-grade precision irrigation and agronomic intelligence platform designed for smallholder and multi-crop farmers. It combines real-time soil moisture telemetry, FAO-56 root zone depletion arithmetic, weather forecasts, embedded machine learning forecasting models, and a multilingual AI copilot powered by Gemini with an OpenRouter fallback.
+
+For the FastAPI and Next.js cloud setup, see the [cloud deployment guide](docs/cloud-deployment.md).
 
 ---
 
@@ -11,7 +13,7 @@ Verdant is a comprehensive, production-grade precision irrigation and agronomic 
 │                   SvelteKit Frontend (Port 5173)                       │
 │    • Real-time Farm Dashboard & Telemetry Visualizations               │
 │    • Water Usage Analytics, ECharts Trends, Planned vs. Actual         │
-│    • Multilingual Sarvam AI Copilot (English, Hindi, Kannada)         │
+│    • Multilingual Verdant AI Copilot (English, Hindi, Kannada)         │
 │    • Speech-to-Text Voice Input & Executable Action Cards              │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ HTTP / Vite Proxy (/api/v1)
@@ -27,9 +29,9 @@ Verdant is a comprehensive, production-grade precision irrigation and agronomic 
                │                    │                    │
                ▼                    ▼                    ▼
 ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
-│  Supabase PostgreSQL │ │   Ollama & Sarvam AI │ │ Embedded RandomForest│
-│  • Remote DB Pool    │ │  • mashriram/sarvam-1│ │  • 24h Horizon Model │
-│  • Profiles, Fields  │ │  • llama3.2 (Local)  │ │  • Pure Go Inference │
+│  Supabase PostgreSQL │ │   Hosted AI APIs      │ │ Embedded RandomForest│
+│  • Remote DB Pool    │ │  • Gemini             │ │  • 24h Horizon Model │
+│  • Profiles, Fields  │ │  • OpenRouter Free   │ │  • Pure Go Inference │
 │  • Sensors, Readings │ │  • Sarvam Cloud API  │ │  • Zero Python Deps  │
 │  • Events, Schedules │ │  • Multilingual Chat │ │  • FAO-56 Refill Bal │
 └──────────────────────┘ └──────────────────────┘ └──────────────────────┘
@@ -64,19 +66,18 @@ Verdant is a comprehensive, production-grade precision irrigation and agronomic 
   - **Field Management**: Detailed telemetry per plot, threshold targets, soil and crop parameters.
   - **Water Usage Reports**: Daily/weekly/monthly consumption trends, crop breakdown, and CSV data export.
   - **Interactive Guidance**: FAO-56 calculated irrigation volume, duration, and explainable advice.
-  - **Sarvam AI Agronomist Copilot**: Floating assistant supporting English, Hindi, and Kannada voice and text inputs with interactive execution cards (`ACCEPT_SCHEDULE`, `LOG_IRRIGATION`, `RECORD_READING`, `ML_PREDICTION`).
+  - **Verdant Agronomist Copilot**: Floating assistant supporting English, Hindi, and Kannada voice and text inputs with interactive execution cards (`ACCEPT_SCHEDULE`, `LOG_IRRIGATION`, `RECORD_READING`, `ML_PREDICTION`).
 
 ### 3. Database (`Supabase PostgreSQL`)
 - **Connection**: `db.rftfsaxwxlqdayynmevw.supabase.co:5432/postgres`.
 - **Tables**: `profiles`, `fields`, `sensors`, `sensor_readings`, `weather_records`, `alerts`, `irrigation_events`, `irrigation_schedules`, `irrigation_predictions`, `field_irrigation_settings`, `farmer_irrigation_preferences`.
 - **Authentication**: Supabase JWT verification with automatic developer bypass for demo workflows.
 
-### 4. AI & Multilingual LLMs (Ollama & Sarvam AI)
-- **Local GPU Inference via Ollama**:
-  - `mashriram/sarvam-1:latest` (2.5B, trained for Indic languages — Hindi, Kannada, Tamil, etc.).
-  - `llama3.2:latest` (3.2B, deep agronomic reasoning and FAO-56 balance explanation).
-- **Sarvam AI Cloud Support**: Seamless fallback to Sarvam AI API (`https://api.sarvam.ai/v1/chat/completions`) when `SARVAM_API_KEY` is present.
-- **Rule Engine Fallback**: Deterministic FAO-56 synthesis engine guaranteeing answers even when offline.
+### 4. AI and multilingual chat
+
+- Verdant uses Gemini first and OpenRouter's free router as the hosted fallback.
+- If both providers are unavailable, Verdant can display the measured farm evidence.
+- Sarvam serves speech features. The independent chat smoke test is in `scripts/test_sarvam_chat.py`.
 
 ### 5. Machine Learning Models
 - **Soil Moisture 24h Forecaster**:
@@ -97,7 +98,6 @@ Verdant is a comprehensive, production-grade precision irrigation and agronomic 
 ### Prerequisites
 - **Go 1.22+**
 - **Node.js 20+** & npm
-- **Ollama** running locally with `mashriram/sarvam-1:latest` or `llama3.2:latest`
 
 ### Start All Services (One Command)
 ```bash
@@ -149,7 +149,7 @@ make test-api
 | `GET` | `/api/v1/analytics/water-usage` | Aggregated consumption series & crop breakdown |
 | `GET` | `/api/v1/ml/models/status` | Model training metadata & validation metrics |
 | `POST` | `/api/v1/ml/predict` | Run direct Random Forest 24h prediction |
-| `POST` | `/api/v1/copilot/chat` | AI Agronomist Copilot (Ollama / Sarvam AI) |
+| `POST` | `/api/v1/copilot/chat` | AI Agronomist Copilot (Gemini / OpenRouter Free) |
 
 ---
 

@@ -8,14 +8,15 @@ import sys
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as InputField
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_user
 from app.core.config import settings
@@ -49,13 +50,15 @@ from app.models import (
 )
 from app.services.agronomy import (
     compute_crop_growth_stage,
-    compute_fao56_balance,
     crop_thresholds,
     evaluate_soil_ph,
     predict_next_best_crops,
 )
+from app.services.farm_evidence import crop_financial_estimate
 from app.services.hydraulics import compute_irrigation_hydraulics
+from app.services.irrigation_guidance import save_optimizer_schedule
 from app.services.weather_context import get_live_weather_context
+from app.services.ml_alert_bridge import field_inference_inputs, registered_inference_model
 
 parity_router = APIRouter()
 
@@ -177,14 +180,17 @@ async def ml_schedule_field(field_id: int, db: Session = Depends(get_db), curren
     f = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Field not found")
-    latest = db.query(SensorReading).filter(SensorReading.field_id == f.id).order_by(desc(SensorReading.recorded_at)).first()
     now = datetime.now(timezone.utc)
-    curr = float(latest.moisture_percentage) if latest else None
-    age_h = round((now - (latest.recorded_at if latest.recorded_at.tzinfo else latest.recorded_at.replace(tzinfo=timezone.utc))).total_seconds() / 3600.0, 2) if (latest and latest.recorded_at) else None
-
-    thr = crop_thresholds(f.crop_type, f.soil_type, f.growth_stage)
+    prepared = field_inference_inputs(db, f, now)
+    if not prepared:
+        return {"field_id": f.id, "action": "unavailable",
+                "reason": "A supported crop, recent soil moisture and current weather and forecast are required."}
+    inputs, _ = prepared
     w_ctx = get_live_weather_context(db, f.id, now=now)
-    budget_litres = float(current_user.daily_water_budget_litres or 15000.0)
+    age_h = inputs["data_age_hours"]
+    if current_user.daily_water_budget_litres is None:
+        return {"field_id": f.id, "action": "unavailable", "reason": "Configure a daily water budget first."}
+    budget_litres = float(current_user.daily_water_budget_litres)
     hyd_cfg = _load_hydraulics_cfg(db, current_user.id, f.id)
     hyd = compute_irrigation_hydraulics(
         area_acres=f.area_acres,
@@ -200,40 +206,27 @@ async def ml_schedule_field(field_id: int, db: Session = Depends(get_db), curren
             resp = await client.post(
                 f"{settings.ML_SERVICE_URL.rstrip('/')}/api/v1/irrigation/schedule",
                 headers={"Authorization": f"Bearer {settings.ML_SERVICE_TOKEN}"},
-                json={
-                    "field_id": f.id,
-                    "area_acres": f.area_acres,
-                    "crop_type": f.crop_type,
-                    "growth_stage": f.growth_stage,
-                    "soil_type": f.soil_type,
-                    "moisture_now": curr,
-                    "data_age_hours": age_h,
-                    "temp_c": w_ctx["temperature_c"],
-                    "humidity_pct": w_ctx["humidity_pct"],
-                    "wind_ms": w_ctx["wind_speed_ms"],
-                    "rain_forecast_24h_mm": w_ctx["rainfall_24h_mm"],
-                    "target_low_pct": thr["threshold_low"],
-                    "target_high_pct": thr["threshold_high"],
-                    "daily_water_budget_litres": budget_litres,
-                    "flow_rate_lpm": hyd["effective_flow_lpm"],
-                    "hour_of_day": now.astimezone().hour,
-                },
+                json={**inputs, "daily_water_budget_litres": budget_litres, "flow_rate_lpm": hyd["effective_flow_lpm"]},
             )
             if resp.status_code == 200:
                 d = resp.json()
+                if not registered_inference_model(d, inputs["crop_type"]):
+                    return {"field_id": f.id, "action": "unavailable", "reason": "Serving model is unapproved or does not support this crop."}
                 opt = d.get("optimized_schedule")
                 if not opt:
                     raise HTTPException(status_code=502, detail="ML service returned no optimizer decision")
+                if opt.get("action") == "irrigate" and opt.get("recommended_litres", 0) > 0:
+                    save_optimizer_schedule(db, f, now, opt, inputs, d["model_version"])
                 return {
                     "field_id": f.id,
-                    "model_name": d.get("model_name", "GradientBoosting"),
-                    "model_version": d.get("model_version", "2.0.0"),
-                    "action": opt.get("action", "hold"),
-                    "recommended_irrigation_mm": opt.get("recommended_irrigation_mm", 0.0),
-                    "recommended_litres": opt.get("recommended_litres", 0.0),
-                    "duration_minutes": opt.get("duration_minutes", 0.0),
-                    "recommended_window": opt.get("recommended_window", "none"),
-                    "reason": opt.get("reason", ""),
+                    "model_name": d["model_name"],
+                    "model_version": d["model_version"],
+                    "action": opt["action"],
+                    "recommended_irrigation_mm": opt["recommended_irrigation_mm"],
+                    "recommended_litres": opt["recommended_litres"],
+                    "duration_minutes": opt["duration_minutes"],
+                    "recommended_window": opt["recommended_window"],
+                    "reason": opt.get("summary") or opt.get("reason", ""),
                     "constraints_applied": opt.get("constraints_applied", []),
                     "weather_context": w_ctx,
                     "sensor_age_hours": age_h,
@@ -244,41 +237,8 @@ async def ml_schedule_field(field_id: int, db: Session = Depends(get_db), curren
     except Exception:
         pass
 
-    # Deterministic safe fallback when ML service is unreachable (enforces stale quarantine & rain deferral)
-    if curr is None or (age_h is not None and age_h > 48.0):
-        return {
-            "field_id": f.id,
-            "model_name": "DeterministicSafetyFallback",
-            "action": "quarantined_stale_sensor",
-            "recommended_irrigation_mm": 0.0,
-            "recommended_litres": 0.0,
-            "duration_minutes": 0.0,
-            "recommended_window": "none",
-            "reason": "Sensor reading is missing or stale (>48h); irrigation quarantined.",
-            "weather_context": w_ctx,
-            "sensor_age_hours": age_h,
-        }
-    bal = compute_fao56_balance(
-        current_moisture=curr,
-        threshold_low=thr["threshold_low"],
-        threshold_high=thr["threshold_high"],
-        area_acres=f.area_acres,
-        kc=thr["kc"],
-        temp_c=w_ctx["temperature_c"],
-        rainfall_mm=w_ctx["rainfall_24h_mm"],
-    )
-    litres = min(budget_litres, bal["recommended_litres"])
-    return {
-        "field_id": f.id,
-        "model_name": "FAO56WaterBalance",
-        "action": "irrigate" if litres >= 100.0 else "hold",
-        "recommended_irrigation_mm": bal["net_irrigation_mm"] if litres >= 100.0 else 0.0,
-        "recommended_litres": litres if litres >= 100.0 else 0.0,
-        "duration_minutes": round(litres / max(1.0, hyd["effective_flow_lpm"]), 1) if litres >= 100.0 else 0.0,
-        "recommended_window": "06:00–08:00" if litres >= 100.0 else "none",
-        "weather_context": w_ctx,
-        "sensor_age_hours": age_h,
-    }
+    return {"field_id": f.id, "action": "unavailable", "reason": "An approved ML optimizer decision is unavailable.",
+            "weather_context": w_ctx, "sensor_age_hours": age_h}
 
 
 @parity_router.get("/irrigation/predictions/{field_id}/history")
@@ -483,6 +443,10 @@ def list_tasks(db: Session = Depends(get_db), current_user: Profile = Depends(ge
 @parity_router.post("/tasks/", status_code=status.HTTP_201_CREATED)
 @parity_router.post("/tasks", status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def create_task(payload: TaskBody, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
+    if payload.field_id is not None and not db.query(Field.id).filter(
+        Field.id == payload.field_id, Field.user_id == current_user.id
+    ).first():
+        raise HTTPException(status_code=404, detail="Field not found")
     t = FarmTask(user_id=current_user.id, **payload.model_dump())
     db.add(t)
     db.commit()
@@ -520,12 +484,16 @@ class SoilBody(BaseModel):
 
 @parity_router.get("/fields/{field_id}/soil-analyses")
 def list_soil(field_id: int, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
+    if not db.query(Field.id).filter(Field.id == field_id, Field.user_id == current_user.id).first():
+        raise HTTPException(status_code=404, detail="Field not found")
     rows = db.query(SoilAnalysis).filter(SoilAnalysis.field_id == field_id, SoilAnalysis.user_id == current_user.id).all()
     return [{"id": str(r.id), "ph": r.ph, "nitrogen_kg_ha": r.n_kg_ha} for r in rows]
 
 
 @parity_router.post("/fields/{field_id}/soil-analyses", status_code=status.HTTP_201_CREATED)
 def create_soil(field_id: int, payload: SoilBody, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
+    if not db.query(Field.id).filter(Field.id == field_id, Field.user_id == current_user.id).first():
+        raise HTTPException(status_code=404, detail="Field not found")
     r = SoilAnalysis(
         user_id=current_user.id,
         field_id=field_id,
@@ -541,24 +509,91 @@ def create_soil(field_id: int, payload: SoilBody, db: Session = Depends(get_db),
 
 
 class CropCycleBody(BaseModel):
-    crop_type: str
-    variety: str = ""
-    season: str = "kharif"
-    sowing_date: str
+    crop_type: str = InputField(min_length=1, max_length=64)
+    variety: str = InputField(default="", max_length=64)
+    season: str = InputField(default="kharif", max_length=32)
+    sowing_date: date
+    current_stage: str = InputField(default="initial", min_length=1, max_length=32)
+
+
+def _crop_cycle_data(cycle: CropCycle, field: Field) -> dict:
+    return {"id": str(cycle.id), "crop_type": cycle.crop_type, "variety": cycle.variety,
+            "season": cycle.season, "sowing_date": cycle.sowing_date, "current_stage": cycle.current_stage,
+            "status": cycle.status, "estimate": crop_financial_estimate(cycle, field.area_acres)}
 
 
 @parity_router.get("/fields/{field_id}/crop-cycles")
 def list_cycles(field_id: int, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    rows = db.query(CropCycle).filter(CropCycle.field_id == field_id, CropCycle.user_id == current_user.id).all()
-    return [{"id": str(r.id), "crop_type": r.crop_type, "variety": r.variety, "status": r.status} for r in rows]
+    field = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
+    if field is None:
+        raise HTTPException(status_code=404, detail="Field not found")
+    rows = db.query(CropCycle).filter(CropCycle.field_id == field_id, CropCycle.user_id == current_user.id).order_by(
+        CropCycle.sowing_date.desc(), CropCycle.created_at.desc()
+    ).all()
+    return [_crop_cycle_data(row, field) for row in rows]
 
 
 @parity_router.post("/fields/{field_id}/crop-cycles", status_code=status.HTTP_201_CREATED)
 def create_cycle(field_id: int, payload: CropCycleBody, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    r = CropCycle(user_id=current_user.id, field_id=field_id, crop_type=payload.crop_type, variety=payload.variety, season=payload.season, sowing_date=date.fromisoformat(payload.sowing_date))
-    db.add(r)
+    field = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).with_for_update().first()
+    if field is None:
+        raise HTTPException(status_code=404, detail="Field not found")
+    if db.query(CropCycle.id).filter(CropCycle.field_id == field_id, CropCycle.user_id == current_user.id,
+                                     CropCycle.status == "active").first():
+        raise HTTPException(status_code=409, detail="Close the active crop cycle before recording a new one.")
+    cycle = CropCycle(user_id=current_user.id, field_id=field_id, **payload.model_dump())
+    db.add(cycle)
     db.commit()
-    return {"id": str(r.id), "crop_type": r.crop_type}
+    return _crop_cycle_data(cycle, field)
+
+
+class CropCyclePatch(BaseModel):
+    current_stage: str | None = InputField(default=None, min_length=1, max_length=32)
+    status: Literal["completed", "harvested"] | None = None
+
+
+@parity_router.patch("/fields/{field_id}/crop-cycles/{cycle_id}")
+def update_cycle(field_id: int, cycle_id: UUID, payload: CropCyclePatch, db: Session = Depends(get_db),
+                 current_user: Profile = Depends(get_current_user)):
+    row = db.query(CropCycle, Field).join(Field, Field.id == CropCycle.field_id).filter(
+        Field.id == field_id, Field.user_id == current_user.id,
+        CropCycle.id == cycle_id, CropCycle.user_id == current_user.id,
+    ).with_for_update().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    cycle, field = row
+    if payload.current_stage is not None:
+        cycle.current_stage = payload.current_stage
+    if payload.status is not None:
+        cycle.status = "harvested"
+    db.commit()
+    return _crop_cycle_data(cycle, field)
+
+
+class CropEstimateBody(BaseModel):
+    expected_harvest_date: date | None = None
+    marketable_yield_kg_per_acre: float | None = InputField(None, ge=0, allow_inf_nan=False)
+    selling_price_inr_per_kg: float | None = InputField(None, ge=0, allow_inf_nan=False)
+    production_cost_inr: float | None = InputField(None, ge=0, allow_inf_nan=False)
+    estimate_source: str = InputField(min_length=1, max_length=256, pattern=r"\S")
+
+
+@parity_router.put("/fields/{field_id}/crop-cycles/{cycle_id}/estimate")
+def put_crop_estimate(field_id: int, cycle_id: UUID, payload: CropEstimateBody,
+                      db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
+    row = db.query(CropCycle, Field).join(Field, Field.id == CropCycle.field_id).filter(
+        Field.id == field_id, Field.user_id == current_user.id,
+        CropCycle.id == cycle_id, CropCycle.user_id == current_user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    cycle, field = row
+    if payload.expected_harvest_date and payload.expected_harvest_date < cycle.sowing_date:
+        raise HTTPException(status_code=422, detail="Expected harvest date must be on or after sowing")
+    for key, value in payload.model_dump().items():
+        setattr(cycle, key, value)
+    db.commit()
+    return crop_financial_estimate(cycle, field.area_acres)
 
 
 class VisionBody(BaseModel):
@@ -567,82 +602,45 @@ class VisionBody(BaseModel):
     symptoms: str = ""
 
 
-def _run_vision_analyzer(image_bytes: Optional[bytes], crop_type: str, symptoms: str) -> dict:
-    """Invoke trained EfficientNet-B0 + morphological lesion analyzer from services/vision/analyze.py."""
-    if image_bytes:
-        for candidate in [
-            Path("/app/services/vision"),
-            Path(__file__).resolve().parents[5] / "services" / "vision",
-        ]:
-            if (candidate / "analyze.py").exists():
-                if str(candidate) not in sys.path:
-                    sys.path.insert(0, str(candidate))
-                try:
-                    from analyze import analyze_crop_image
-                    res = analyze_crop_image(image_bytes, crop_hint=crop_type)
-                    if res.get("ok"):
-                        return {
-                            "label": res.get("display_label") or res.get("diagnosis_label") or "Leaf analysis complete",
-                            "confidence": float(res.get("confidence") or 0.78),
-                            "severity": res.get("severity") or "moderate",
-                            "recommendations": [res.get("advisory") or "Inspect lower leaf surfaces and monitor moisture."],
-                            "provider": res.get("model_arch") or "efficientnet_b0",
-                            "quality": res.get("quality"),
-                            "morphology": res.get("morphology"),
-                        }
-                except Exception as exc:
-                    print(f"[vision] analyze_crop_image fallback: {exc}")
+def _run_vision_analyzer(image_bytes: bytes, crop_type: str) -> dict:
+    for candidate in [
+        Path("/app/services/vision"),
+        Path(__file__).resolve().parents[5] / "services" / "vision",
+    ]:
+        if not (candidate / "analyze.py").exists():
+            continue
+        if str(candidate) not in sys.path:
+            sys.path.insert(0, str(candidate))
+        try:
+            from analyze import _load_trained_model, analyze_image
+            if _load_trained_model() is None:
                 break
-
-    sym = (symptoms or "").lower()
-    if "spot" in sym or "blight" in sym or "brown" in sym:
-        label = f"{crop_type} Leaf Blight / Spot Pattern"
-        recs = [
-            "Remove lower spotted leaves and avoid late-evening overhead irrigation.",
-            "Improve canopy airflow and confirm targeted fungicide with your local KVK.",
-        ]
-    elif "yellow" in sym or "curl" in sym:
-        label = f"{crop_type} Chlorosis / Viral Stress"
-        recs = [
-            "Check soil pH and nitrogen availability; inspect leaf undersides for whiteflies/aphids.",
-            "Use yellow sticky traps if sap-sucking vectors are present.",
-        ]
-    else:
-        label = f"{crop_type} Leaf Inspection Logged"
-        recs = ["Inspect lower leaf surfaces and avoid overhead irrigation."]
-    return {
-        "label": label,
-        "confidence": 0.76,
-        "severity": "moderate" if symptoms else "low",
-        "recommendations": recs,
-        "provider": "efficientnet_b0_advisory",
-    }
+            result = analyze_image(image_bytes, crop_hint=crop_type)
+        except (ImportError, OSError, ValueError, RuntimeError):
+            break
+        if result.get("error") or result.get("insufficient_evidence", True):
+            raise HTTPException(status_code=422, detail=result.get("advisory_summary") or result.get("error"))
+        provider = result["assessment_source"]
+        return {
+            "label": result["primary_issue"], "confidence": result["confidence"] if provider == "efficientnet_b0" else None,
+            "severity": result["severity"], "recommendations": [result["advisory_summary"]],
+            "provider": provider, "quality": {"passed": result["quality_passed"], "issues": result["quality_issues"]},
+            "morphology": result["telemetry"], "model_evaluated": result["model_evaluated"],
+            "assessment_score": result["confidence"] if provider == "leaf_morphology" else None,
+        }
+    raise HTTPException(status_code=503, detail="Trained plant pathology inference is unavailable.")
 
 
 @parity_router.post("/vision/diagnose")
 def vision_diagnose(payload: VisionBody, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    out = _run_vision_analyzer(None, payload.crop_type, payload.symptoms)
-    d = VisionDiagnosis(
-        user_id=current_user.id,
-        field_id=payload.field_id,
-        crop_type=payload.crop_type,
-        diagnosis_label=out["label"],
-        confidence=out["confidence"],
-        severity=out["severity"],
-        recommendations=out["recommendations"],
-        provider=out["provider"],
-    )
-    db.add(d)
-    db.commit()
+    if payload.field_id is not None and not db.query(Field.id).filter(
+        Field.id == payload.field_id, Field.user_id == current_user.id
+    ).first():
+        raise HTTPException(status_code=404, detail="Field not found")
     return {
-        "id": str(d.id),
-        "field_id": d.field_id,
-        "crop_type": d.crop_type,
-        "diagnosis_label": d.diagnosis_label,
-        "confidence": d.confidence,
-        "severity": d.severity,
-        "recommendations": d.recommendations,
-        "provider": d.provider,
+        "field_id": payload.field_id, "crop_type": payload.crop_type, "diagnosis_label": "Symptoms recorded for this request",
+        "confidence": None, "severity": None, "provider": "symptom_guidance",
+        "recommendations": ["Upload a clear photo of the affected leaves for plant pathology analysis."],
     }
 
 
@@ -650,19 +648,22 @@ def vision_diagnose(payload: VisionBody, db: Session = Depends(get_db), current_
 async def vision_diagnose_upload(
     file: UploadFile = File(...),
     field_id: Optional[int] = Form(None),
-    crop_type: str = Form("Tomato"),
+    crop_type: str = Form(""),
     symptoms: str = Form(""),
     db: Session = Depends(get_db),
     current_user: Profile = Depends(get_current_user),
 ):
-    raw = await file.read()
+    raw = await file.read(10 * 1024 * 1024 + 1)
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image exceeds 10 MB")
     if not raw:
         raise HTTPException(status_code=400, detail="Empty image upload")
     if field_id is not None:
         f = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
-        if f and not crop_type:
-            crop_type = f.crop_type
-    out = _run_vision_analyzer(raw, crop_type, symptoms)
+        if f is None:
+            raise HTTPException(status_code=404, detail="Field not found")
+        crop_type = f.crop_type
+    out = await run_in_threadpool(_run_vision_analyzer, raw, crop_type)
     d = VisionDiagnosis(
         user_id=current_user.id,
         field_id=field_id,
@@ -685,7 +686,9 @@ async def vision_diagnose_upload(
         "recommendations": d.recommendations,
         "provider": d.provider,
         "quality": out.get("quality"),
-        "morphology": out.get("morphology"),
+        "morphology": out["morphology"],
+        "assessment_score": out["assessment_score"],
+        "model_evaluated": out["model_evaluated"],
     }
 
 
@@ -698,19 +701,17 @@ def agronomy_next_crop(field_id: int, db: Session = Depends(get_db), current_use
     ph_eval = evaluate_soil_ph(f.crop_type, soil_rec.ph if soil_rec else None, f.soil_type)
     latest_r = db.query(SensorReading).filter(SensorReading.field_id == f.id).order_by(desc(SensorReading.recorded_at)).first()
     cutoff_7d = datetime.now(timezone.utc) - timedelta(days=7)
-    rain_7d = sum(
-        float(w.rainfall or 0.0)
-        for w in db.query(WeatherRecord).filter(WeatherRecord.field_id == f.id, WeatherRecord.recorded_at >= cutoff_7d).all()
-    )
-    recs = predict_next_best_crops(
-        current_crop=f.crop_type,
-        soil_type=f.soil_type,
-        soil_ph=float(ph_eval["ph"]),
-        avg_moisture=float(latest_r.moisture_percentage) if latest_r else 35.0,
-        area_acres=float(f.area_acres),
-        water_budget_litres=current_user.daily_water_budget_litres,
-        rainfall_7d_mm=round(rain_7d, 1),
-    )
+    rain_values = [w.rainfall for w in db.query(WeatherRecord).filter(
+        WeatherRecord.field_id == f.id, WeatherRecord.recorded_at >= cutoff_7d,
+        WeatherRecord.rainfall.is_not(None),
+    ).all()]
+    recs = []
+    if ph_eval["ph"] is not None and latest_r and rain_values:
+        recs = predict_next_best_crops(
+            current_crop=f.crop_type, soil_type=f.soil_type, soil_ph=ph_eval["ph"],
+            avg_moisture=latest_r.moisture_percentage, area_acres=f.area_acres,
+            water_budget_litres=current_user.daily_water_budget_litres, rainfall_7d_mm=sum(rain_values),
+        )
     growth = compute_crop_growth_stage(f.crop_type, f.sowing_date, f.growth_stage)
     return {
         "field_id": f.id,
@@ -720,6 +721,7 @@ def agronomy_next_crop(field_id: int, db: Session = Depends(get_db), current_use
         "soil_ph": ph_eval,
         "growth_stage": growth,
         "recommendations": recs,
+        "limitation": None if recs else "Measured soil pH, moisture and rainfall history are required.",
     }
 
 
@@ -758,17 +760,7 @@ def get_field_hydraulics(field_id: int, db: Session = Depends(get_db), current_u
     if not f:
         raise HTTPException(status_code=404, detail="Field not found")
     cfg = _load_hydraulics_cfg(db, current_user.id, f.id)
-    latest = db.query(SensorReading).filter(SensorReading.field_id == f.id).order_by(desc(SensorReading.recorded_at)).first()
-    curr = float(latest.moisture_percentage) if latest else 32.0
-    thr = crop_thresholds(f.crop_type, f.soil_type, f.growth_stage)
-    bal = compute_fao56_balance(
-        current_moisture=curr,
-        threshold_low=thr["threshold_low"],
-        threshold_high=thr["threshold_high"],
-        area_acres=f.area_acres,
-        kc=thr["kc"],
-    )
-    target_mm = float(cfg.get("target_depth_mm") or max(3.0, bal["net_irrigation_mm"]))
+    target_mm = float(cfg["target_depth_mm"])
     res = compute_irrigation_hydraulics(
         area_acres=f.area_acres,
         irrigation_method=cfg["irrigation_method"],
@@ -813,64 +805,25 @@ def update_field_hydraulics(
 
 
 class MotorCommandBody(BaseModel):
-    command: str = "START"  # START | STOP | AUTO_THROTTLE
-    throttle_pct: int = 100
-    runtime_minutes: float = 30.0
-    target_depth_mm: float = 4.0
+    command: Literal["START", "STOP", "AUTO_THROTTLE"]
+    throttle_pct: int = InputField(default=100, ge=0, le=100)
+    runtime_minutes: float = InputField(default=0, ge=0, allow_inf_nan=False)
+    target_depth_mm: float = InputField(default=4, ge=0, allow_inf_nan=False)
 
 
 @parity_router.post("/fields/{field_id}/motor-command")
-def send_motor_command(
-    field_id: int,
-    payload: MotorCommandBody,
-    db: Session = Depends(get_db),
-    current_user: Profile = Depends(get_current_user),
-):
-    from app.models import IrrigationEvent
-    f = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
-    if not f:
+def send_motor_command(field_id: int, payload: MotorCommandBody, db: Session = Depends(get_db),
+                       current_user: Profile = Depends(get_current_user)):
+    if not db.query(Field.id).filter(Field.id == field_id, Field.user_id == current_user.id).first():
         raise HTTPException(status_code=404, detail="Field not found")
-    cfg = _load_hydraulics_cfg(db, current_user.id, f.id)
-    hyd = compute_irrigation_hydraulics(
-        area_acres=f.area_acres,
-        irrigation_method=cfg["irrigation_method"],
-        pipe_diameter_mm=float(cfg["pipe_diameter_mm"]),
-        distance_from_motor_m=float(cfg["distance_from_motor_m"]),
-        motor_hp=float(cfg["motor_hp"]),
-        target_depth_mm=payload.target_depth_mm,
-    )
-    cmd = payload.command.upper()
-    delivered_litres = round(hyd["effective_flow_lpm"] * (payload.throttle_pct / 100.0) * payload.runtime_minutes, 0)
-    if cmd in {"START", "AUTO_THROTTLE"} and payload.runtime_minutes > 0:
-        db.add(IrrigationEvent(
-            user_id=current_user.id,
-            field_id=f.id,
-            start_time=datetime.now(timezone.utc),
-            duration_minutes=payload.runtime_minutes,
-            water_volume_litres=delivered_litres,
-            application_method=cfg["irrigation_method"],
-            recorded_by="motor_controller",
-            notes=f"Motor {cmd} @ {payload.throttle_pct}% throttle ({cfg['pipe_diameter_mm']}mm pipe, {cfg['distance_from_motor_m']}m)",
-        ))
-        db.commit()
-
-    return {
-        "status": "dispatched",
-        "field_id": f.id,
-        "command": cmd,
-        "throttle_pct": payload.throttle_pct,
-        "effective_flow_lpm": round(hyd["effective_flow_lpm"] * (payload.throttle_pct / 100.0), 1),
-        "runtime_minutes": payload.runtime_minutes,
-        "estimated_litres": delivered_litres,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+    raise HTTPException(status_code=503, detail="Motor controller integration is unavailable.")
 
 
 @parity_router.get("/ops/summary")
 def ops_summary(db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    return {"status": "healthy", "telemetry_feedback_consent": current_user.telemetry_feedback_consent}
+    return {"telemetry_feedback_consent": current_user.telemetry_feedback_consent}
 
 
 @parity_router.get("/voice/metrics")
 def voice_metrics(current_user: Profile = Depends(get_current_user)):
-    return {"active_sessions": 0, "status": "ready"}
+    return {"active_sessions": None, "status": "unavailable"}

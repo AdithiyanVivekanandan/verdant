@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ subject }}</title></head>
+<body style="margin:0;background:#f5f5f2;color:#252b29;font:16px/1.55 Arial,Helvetica,sans-serif">
+{% set styles = {
+  'critical_drought': ('Critical field alert', '#772c25', '#f7e7e4'),
+  'drought_warning': ('Field alert', '#644014', '#f6ebdd'),
+  'sensor_failure': ('Sensor failure', '#703913', '#fae8d7'),
+  'irrigation_updates': ('Irrigation plan', '#294f40', '#e5eee9'),
+  'alert_resolution': ('Alert resolved', '#294f40', '#e3f0e8')
+} %}
+{% set status = styles.get(kind) %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f5f2" style="width:100%;table-layout:fixed">
+<tr><td align="center" style="padding:20px 12px">
+<!--[if mso]><table role="presentation" width="620" align="center"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:620px;border:1px solid #e1e6de;table-layout:fixed">
+<tr><td bgcolor="#294f40" style="padding:16px 22px;color:#ffffff;font:bold 22px Georgia,serif">Verdant</td></tr>
+<tr><td style="padding:24px 22px 18px;overflow-wrap:anywhere;word-wrap:break-word">
+  <h1 style="margin:0;font:bold 28px/1.2 Georgia,serif;color:#213c31;overflow-wrap:anywhere;word-break:break-word">{{ subject }}</h1>
+  <p style="margin:8px 0 18px;color:#465850;font-size:14px">{{ timestamp }}</p>
+  {% if status %}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
+    <td bgcolor="{{ status[2] }}" style="padding:10px 12px;color:{{ status[1] }};font-weight:bold">{{ status[0] }}</td>
+  </tr></table>
+  {% endif %}
+  {% if description %}<p style="margin:14px 0 0;overflow-wrap:anywhere;word-break:break-word">{{ description }}</p>{% endif %}
+  {% if action %}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:16px"><tr>
+    <td bgcolor="#eef3ed" style="padding:12px 14px;color:#294f40;overflow-wrap:anywhere;word-break:break-word"><strong>Next step</strong><br>{{ action }}</td>
+  </tr></table>
+  {% endif %}
+  {% if url and status %}
+  <p style="margin:18px 0 0"><a href="{{ url }}" style="display:inline-block;background:#294f40;color:#ffffff;padding:10px 16px;text-decoration:none;border-radius:4px;font-weight:bold">{{ link_label }}</a></p>
+  {% endif %}
+</td></tr>
+{% for section in sections %}
+<tr><td style="padding:4px 22px 20px">
+  {% if section.title %}<h2 style="margin:0 0 8px;font:bold 19px/1.35 Georgia,serif;color:#213c31;overflow-wrap:anywhere;word-break:break-word">{{ section.title }}</h2>{% endif %}
+  {% if kind == 'daily_farm_summary' and loop.first %}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed">
+    {% for pair in section.facts|batch(2) %}
+    <tr>
+      {% for label, value in pair %}
+      <td width="50%" valign="top" style="padding:10px;background:#f2f6f1;border:3px solid #ffffff;overflow-wrap:anywhere;word-break:break-word">
+        <strong style="display:block;font: bold 26px/1.2 Georgia,serif;color:#294f40">{{ value }}</strong>
+        <span style="font-size:14px;color:#32493d">{{ label }}</span>
+      </td>
+      {% endfor %}
+      {% if pair|length == 1 %}<td width="50%"></td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <table width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;border-collapse:collapse;border:1px solid #e1e6de;text-align:left">
+    {% for label, value in section.facts %}
+    <tr>
+      <th width="43%" scope="row" valign="top" bgcolor="#f5f7f3" style="padding:8px 10px;border-bottom:1px solid #e1e6de;font-size:14px;color:#32493d;overflow-wrap:anywhere;word-break:break-word">{{ label }}</th>
+      <td valign="top" style="padding:8px 10px;border-bottom:1px solid #e1e6de;font-size:14px;overflow-wrap:anywhere;word-break:break-word">{{ value }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</td></tr>
+{% endfor %}
+{% if url and not status %}
+<tr><td style="padding:0 22px 24px">
+  <a href="{{ url }}" style="display:inline-block;background:#294f40;color:#ffffff;padding:10px 16px;text-decoration:none;border-radius:4px;font-weight:bold">{{ link_label }}</a>
+  {% if kind == 'weekly_report' %}<p style="margin:10px 0 0"><a href="{{ base_url }}/supervisor" style="color:#294f40">Open Verdant</a></p>{% endif %}
+</td></tr>
+{% endif %}
+<tr><td bgcolor="#f5f7f3" style="padding:14px 22px;font-size:13px;color:#465850">
+  Verdant irrigation monitoring{% if base_url %} · <a href="{{ base_url }}/settings" style="color:#294f40">Notification preferences</a>{% endif %}
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</body>
+</html>

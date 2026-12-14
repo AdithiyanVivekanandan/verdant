@@ -24,6 +24,10 @@ export function setAuthToken(token: string | null) {
   }
 }
 
+export function authReturnPath(path: string | null): string | null {
+  return path && /^(?:\/alerts|\/supervisor)(?:\?|$)/.test(path) ? path : null
+}
+
 async function request<T>(
   path: string,
   opts: RequestInit & { skipAuth?: boolean } = {}
@@ -46,7 +50,8 @@ async function request<T>(
     if (res.status === 401 && !skipAuth && typeof window !== "undefined") {
       setAuthToken(null)
       if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/auth")) {
-        window.location.href = "/login"
+        const next = authReturnPath(window.location.pathname + window.location.search)
+        window.location.href = next ? `/login?next=${encodeURIComponent(next)}` : "/login"
       }
     }
     const msg =

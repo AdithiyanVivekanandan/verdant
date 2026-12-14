@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: "${TIMESCALE_PASSWORD:-verdant}"
       POSTGRES_DB: "${TIMESCALE_DB:-verdant_ts}"
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - timescale_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,11 +22,14 @@ services:
     environment:
       APP_ENV: "${APP_ENV:-development}"
       ML_SERVICE_PORT: "8005"
+      ML_PREDICTION_DB_PATH: /var/lib/verdant-ml/predictions.db
       ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:-demo-token}"
+    volumes:
+      - ml_predictions:/var/lib/verdant-ml
     ports:
-      - "8005:8005"
+      - "127.0.0.1:8005:8005"
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health')"]
+      test: ["CMD", "python3", "-c", "import json, sys, urllib.request; sys.exit(not json.load(urllib.request.urlopen('http://127.0.0.1:8005/health'))['model_loaded'])"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -46,6 +49,7 @@ services:
     environment:
       APP_ENV: "${APP_ENV:-development}"
       PORT: "8004"
+      ENABLE_DEMO_LOGIN: "${ENABLE_DEMO_LOGIN:-false}"
       DATABASE_URL: "${DATABASE_URL}"
       TIMESCALE_URL: "postgresql+psycopg2://${TIMESCALE_USER:-verdant}:${TIMESCALE_PASSWORD:-verdant}@timescaledb:5432/${TIMESCALE_DB:-verdant_ts}"
       SUPABASE_URL: "${SUPABASE_URL}"
@@ -54,15 +58,27 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: "${SUPABASE_SERVICE_ROLE_KEY}"
       ML_SERVICE_URL: "http://ml-irrigation:8005"
       ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:-demo-token}"
-      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       OPENWEATHERMAP_API_KEY: "${OPENWEATHERMAP_API_KEY:-}"
       TOMORROWIO_API_KEY: "${TOMORROWIO_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_CHAT_MODEL: "${GEMINI_CHAT_MODEL:-gemini-3.1-flash-lite}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       APP_BASE_URL: "${APP_BASE_URL:-http://localhost:3000}"
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
       VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:alerts@verdant.local}"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_BOT_USERNAME: "${TELEGRAM_BOT_USERNAME:-}"
+      TELEGRAM_WEBHOOK_SECRET: "${TELEGRAM_WEBHOOK_SECRET:-}"
+      TELEGRAM_WEBHOOK_URL: "${TELEGRAM_WEBHOOK_URL:-}"
+      TELEGRAM_POLLING_ENABLED: "${TELEGRAM_POLLING_ENABLED:-false}"
+      TWILIO_API_KEY_SID: "${TWILIO_API_KEY_SID:-}"
+      TWILIO_API_KEY_SECRET: "${TWILIO_API_KEY_SECRET:-}"
+      TWILIO_SMS_TEST_MODE: "${TWILIO_SMS_TEST_MODE:-true}"
+      TWILIO_SMS_TEST_MAX_SENDS: "${TWILIO_SMS_TEST_MAX_SENDS:-2}"
+      TWILIO_SMS_ALLOWED_RECIPIENT: "${TWILIO_SMS_ALLOWED_RECIPIENT:-}"
       TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID:-}"
       TWILIO_AUTH_TOKEN: "${TWILIO_AUTH_TOKEN:-}"
       TWILIO_FROM_NUMBER: "${TWILIO_FROM_NUMBER:-}"
@@ -71,15 +87,25 @@ services:
       SENDGRID_API_KEY: "${SENDGRID_API_KEY:-}"
       SENDGRID_FROM_EMAIL: "${SENDGRID_FROM_EMAIL:-}"
       SENDGRID_FROM_NAME: "${SENDGRID_FROM_NAME:-Verdant Alerts}"
+      SENDGRID_TEMPLATE_ID: "${SENDGRID_TEMPLATE_ID:-}"
+      SENDGRID_WEBHOOK_VERIFICATION_KEY: "${SENDGRID_WEBHOOK_VERIFICATION_KEY:-}"
       SENDGRID_EVENT_WEBHOOK_SECRET: "${SENDGRID_EVENT_WEBHOOK_SECRET:-}"
-      NOTIFICATION_WORKER_ENABLED: "${NOTIFICATION_WORKER_ENABLED:-true}"
+      EMAIL_PRIMARY_PROVIDER: "${EMAIL_PRIMARY_PROVIDER:-resend}"
+      EMAIL_FALLBACK_PROVIDER: "${EMAIL_FALLBACK_PROVIDER:-sendgrid}"
+      EMAIL_FAILOVER_ENABLED: "${EMAIL_FAILOVER_ENABLED:-false}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      RESEND_FROM_EMAIL: "${RESEND_FROM_EMAIL:-}"
+      RESEND_FROM_NAME: "${RESEND_FROM_NAME:-Verdant Alerts}"
+      RESEND_WEBHOOK_SECRET: "${RESEND_WEBHOOK_SECRET:-}"
+      NOTIFICATION_CHANNELS: "${NOTIFICATION_CHANNELS:-telegram}"
+      NOTIFICATION_WORKER_ENABLED: "${NOTIFICATION_WORKER_ENABLED:-false}"
       NOTIFICATION_MAX_ATTEMPTS: "${NOTIFICATION_MAX_ATTEMPTS:-5}"
       NOTIFICATION_RETRY_BASE_SECONDS: "${NOTIFICATION_RETRY_BASE_SECONDS:-15}"
       NOTIFICATION_RETRY_MAX_SECONDS: "${NOTIFICATION_RETRY_MAX_SECONDS:-900}"
     ports:
-      - "8004:8004"
+      - "127.0.0.1:8004:8004"
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health')"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/api/v1/health/ready')"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -105,3 +131,4 @@ services:
 
 volumes:
   timescale_data:
+  ml_predictions:

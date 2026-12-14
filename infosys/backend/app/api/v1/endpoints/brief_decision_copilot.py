@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as InputField
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -21,14 +19,15 @@ from app.models import (
     Conversation,
     DecisionSnapshot,
     FarmerBriefPreference,
-    FarmerMemory,
     FarmTimelineEvent,
     Field,
     Message,
     Profile,
     VisionDiagnosis,
 )
-from app.services.agronomy import compute_fao56_balance, crop_thresholds, predict_next_best_crops
+from app.services.copilot_tools import explain_farm_evidence
+from app.services.farm_evidence import collect_chat_evidence
+from app.services.irrigation_guidance import field_water_balance
 
 decision_router = APIRouter()
 brief_router = APIRouter()
@@ -37,44 +36,30 @@ conversations_router = APIRouter()
 vision_router = APIRouter()
 
 
-def _build_farm_decision(db: Session, user: Profile) -> dict:
-    summaries = build_field_summaries(db, user.id)
-    fields_map = {f.id: f for f in db.query(Field).filter(Field.user_id == user.id).all()}
+def _build_farm_decision(db: Session, user: Profile, field_id: int | None = None) -> dict:
+    summaries = build_field_summaries(db, user.id, field_id, include_irrigation_weather=True)
     cards = []
     for s in summaries:
-        f = fields_map.get(s["id"])
-        thr = crop_thresholds(s["crop_type"], s.get("soil_type", "loam"), s.get("growth_stage", "vegetative"))
-        rec_litres = 0.0
-        rec_mm = 0.0
-        if s["latest_moisture"] is not None:
-            bal = compute_fao56_balance(
-                current_moisture=s["latest_moisture"],
-                threshold_low=s["threshold_low"],
-                threshold_high=s["threshold_high"],
-                area_acres=s["area_acres"],
-                kc=thr["kc"],
-                temp_c=s.get("latest_temp_c") or 28.0,
-                rainfall_mm=s.get("rain_128h_mm") or 0.0,
-            )
-            rec_litres = bal["recommended_litres"]
-            rec_mm = bal["net_irrigation_mm"]
-
-        gs = s.get("growth_stage_info") or {}
-        stage_line = f"Growth: {s.get('growth_stage', 'Vegetative')} (Day {gs.get('days_since_sowing', 1)}/{gs.get('total_cycle_days', 110)}, {gs.get('progress_pct', 0)}%)"
-        rain_val = s.get("rain_120h_mm") or s.get("rain_128h_mm") or 0.0
-        rain_prob = s.get("latest_rain_prob") or 0.0
-        irr_line = (
-            f"Irrigate {rec_litres:,.0f} L ({rec_mm:.1f} mm) · 5-day rain {rain_val:.1f} mm ({rain_prob:.0f}% prob)"
-            if rec_litres > 0
-            else f"Irrigation on hold · 5-day rain {rain_val:.1f} mm ({rain_prob:.0f}% prob)"
+        bal, limitation = field_water_balance(s)
+        rec_litres = bal["recommended_litres"] if bal else None
+        rec_mm = bal["net_irrigation_mm"] if bal else None
+        gs = s["growth_stage_info"]
+        stage_line = f"Growth: {s['growth_stage']}"
+        if gs["auto_tracked"]:
+            stage_line += f" (estimated day {gs['days_since_sowing']}/{gs['total_cycle_days']})"
+        rain_val = s["rain_120h_mm"]
+        rain_prob = s["latest_rain_prob"]
+        irr_line = limitation or (
+            f"Estimated irrigation {rec_litres:,.0f} L ({rec_mm:.1f} mm)"
+            if rec_litres else "Recorded inputs indicate irrigation on hold"
         )
         ph_val = s.get("soil_ph")
         ph_status = (s.get("soil_ph_status") or "optimal").replace("_", " ")
         diag = s.get("latest_disease")
         disease_txt = (
-            f"Disease noted: {diag['label']} ({int(round(diag['confidence'] * 100))}% conf)"
+            f"Leaf assessment: {diag['label']}"
             if diag and "healthy" not in (diag.get("label") or "").lower()
-            else ("Leaf scan healthy" if diag else "No disease noted")
+            else ("Leaf scan healthy" if diag else "No leaf diagnosis recorded")
         )
         ph_line = f"Soil pH {ph_val:.1f} ({ph_status}) · {disease_txt}" if ph_val is not None else disease_txt
         moisture_txt = (
@@ -90,7 +75,7 @@ def _build_farm_decision(db: Session, user: Profile) -> dict:
             priority_score += 60
         if diag and "healthy" not in (diag.get("label") or "").lower():
             priority_score += 35
-        if rec_litres > 0:
+        if rec_litres:
             priority_score += 15
 
         cards.append({
@@ -109,10 +94,14 @@ def _build_farm_decision(db: Session, user: Profile) -> dict:
             "threshold_high": s["threshold_high"],
             "freshness": s["freshness"],
             "age_hours": s.get("age_hours"),
+            "observed_at": s.get("last_updated"),
+            "moisture_condition": s.get("moisture_condition"),
+            "has_sensor": s.get("has_sensor"),
+            "irrigation_limitation": limitation,
             "recommended_mm": rec_mm,
             "recommended_litres": rec_litres,
             "requires_attention": s["requires_attention"],
-            "location": f.location if f else s.get("location"),
+            "location": s.get("location"),
             "soil_ph": ph_val,
             "soil_ph_status": s.get("soil_ph_status"),
             "soil_ph_optimal_min": s.get("soil_ph_optimal_min"),
@@ -145,7 +134,7 @@ def decision_farm(db: Session = Depends(get_db), current_user: Profile = Depends
 
 @decision_router.get("/field/{field_id}")
 def decision_field(field_id: int, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    farm = _build_farm_decision(db, current_user)
+    farm = _build_farm_decision(db, current_user, field_id)
     match = next((c for c in farm["fields"] if c["field_id"] == field_id), None)
     if not match:
         raise HTTPException(status_code=404, detail="Field not found")
@@ -193,7 +182,7 @@ def brief_today(
         headline = (
             f"{farm['attention_count']} of {farm['total_fields']} field(s) need attention today."
             if farm["attention_count"] > 0
-            else f"All {farm['total_fields']} field(s) are healthy today."
+            else f"{farm['healthy_count']} of {farm['total_fields']} field(s) have a healthy status."
         )
     return {
         "language": l,
@@ -239,131 +228,57 @@ def get_brief_prefs(db: Session = Depends(get_db), current_user: Profile = Depen
 
 
 class CopilotChatRequest(BaseModel):
-    message: str
+    message: str = InputField(min_length=1, max_length=6000, pattern=r"\S")
     language: str = "en"
     field_id: Optional[int] = None
-    conversation_id: Optional[str] = None
+    conversation_id: Optional[UUID] = None
     voice_mode: bool = False
 
 
-def _match_field_from_text(text: str, fields: list[dict], explicit_id: Optional[int]) -> Optional[dict]:
-    if explicit_id is not None:
-        for f in fields:
-            if f["field_id"] == explicit_id:
-                return f
-    q = text.lower()
-    for f in fields:
-        fname = (f.get("field_name") or "").lower()
-        crop = (f.get("crop_type") or "").lower()
-        if fname and (fname in q or any(tok in q for tok in fname.split() if len(tok) > 3)):
-            return f
-        if crop and crop in q:
-            return f
-    return fields[0] if fields else None
+def _available(value, unit="") -> str:
+    return f"{value}{unit}" if value is not None else "unavailable"
 
 
-def _build_local_perplexity_reply(
-    msg: str,
-    farm: dict,
-    target: Optional[dict],
-    next_crops: list[dict],
-    history: list[dict],
-    voice_mode: bool,
-) -> tuple[str, list[str]]:
-    q = msg.lower()
-    fields = farm.get("fields", [])
+def _render_evidence(evidence: dict) -> str:
+    fields = evidence["fields"]
     if not fields:
-        return (
-            "You do not have any registered fields yet. Register a field first so I can track moisture, soil pH, growth stage, rain, and irrigation.",
-            ["How do I register a field?"],
-        )
-
-    t = target or fields[0]
-    gs = t.get("growth_stage_info") or {}
-    followups = [
-        f"What should I grow next in {t['field_name']}?",
-        f"Check soil pH and rain impact for {t['field_name']}",
-        "Which field needs irrigation first today?",
+        return "No fields are registered for this account."
+    period = evidence["irrigation_period"]
+    water = evidence["water_usage_litres"]
+    lines = [
+        f"Recorded farm data through {evidence['generated_at']}.",
+        f"Water measured since {period['start']}: {_available(water['sum'], ' L')} "
+        f"across {water['fields_with_value']} of {water['fields_in_scope']} fields.",
     ]
-
-    if any(k in q for k in ["next crop", "grow next", "best plant", "rotation", "yield", "profit"]):
-        if next_crops:
-            top = next_crops[0]
-            lines = [
-                f"For **{t['field_name']}** (currently {t['crop_type']}, {t.get('soil_type', 'loam')} soil, pH {t.get('soil_ph', 6.5):.1f}):",
-                f"1. **{top['crop']}** ({top['match_score']}% match) — est. {top['expected_yield_t_acre']} t/acre, ~₹{top['estimated_profit_inr_acre']:,}/acre net profit. {top['agronomic_benefit']}",
-            ]
-            for idx, c in enumerate(next_crops[1:], start=2):
-                lines.append(f"{idx}. **{c['crop']}** ({c['match_score']}% match) — est. ₹{c['estimated_profit_inr_acre']:,}/acre, pH {c['ph_range']}.")
-            return ("\n".join(lines), [f"Why is {top['crop']} good for pH {t.get('soil_ph', 6.5):.1f}?", "Show water needs for these crops"])
-
-    if any(k in q for k in ["ph", "acid", "alkaline", "soil"]):
-        ph_lines = [
-            f"**Soil pH & Nutrient Readiness for {t['field_name']}**:",
-            f"- Current Soil pH: **{t.get('soil_ph', 'N/A')}** ({(t.get('soil_ph_status') or 'optimal').replace('_', ' ')}, optimal {t.get('soil_ph_optimal_min', 6.0)}–{t.get('soil_ph_optimal_max', 7.2)})",
-            f"- {t.get('soil_ph_advice', '')}",
-        ]
-        if len(fields) > 1:
-            others = ", ".join(f"{f['field_name']}: pH {f.get('soil_ph', '—')}" for f in fields[:4])
-            ph_lines.append(f"- Farm-wide pH snapshot: {others}")
-        return ("\n".join(ph_lines), [f"Predict next best crop for {t['field_name']}", "Show irrigation guidance"])
-
-    if any(k in q for k in ["stage", "growth", "sow", "harvest", "day"]):
-        return (
-            f"**Crop Growth Stage — {t['field_name']} ({t['crop_type']})**:\n"
-            f"- Current Stage: **{t.get('growth_stage', 'Vegetative')}** (Day {gs.get('days_since_sowing', 1)} of {gs.get('total_cycle_days', 110)}, **{gs.get('progress_pct', 0)}%** complete)\n"
-            f"- Next Stage: **{gs.get('next_stage', 'Flowering')}** in ~{gs.get('days_to_next_stage', 10)} days.",
-            [f"How does this stage affect irrigation in {t['field_name']}?", f"What crop should follow {t['crop_type']}?"],
-        )
-
-    if any(k in q for k in ["rain", "weather", "forecast", "temp", "humidity"]):
-        return (
-            f"**Weather & Rain — {t['field_name']}**:\n"
-            f"- Past 128h cumulative rainfall: **{t.get('rain_128h_mm', 0):.1f} mm**\n"
-            f"- Latest conditions: **{t.get('latest_temp_c', 26.0)}°C**, Humidity **{t.get('latest_humidity', 65)}%**, Rain probability **{t.get('latest_rain_prob', 15)}%**\n"
-            f"- Current soil moisture is **{t.get('current_moisture_pct', 0)}%** (target {t.get('threshold_low', 28)}–{t.get('threshold_high', 46)}%).",
-            [f"Should I irrigate {t['field_name']} today?", "Show all fields moisture summary"],
-        )
-
-    if any(k in q for k in ["disease", "leaf", "spot", "blight", "pest", "vision", "scan"]):
-        diag = t.get("latest_disease")
-        if diag:
-            return (
-                f"**Disease & Leaf Health — {t['field_name']} ({t['crop_type']})**:\n"
-                f"- Latest scan: **{diag['label']}** ({int(round(diag['confidence'] * 100))}% confidence, severity: {diag.get('severity', 'moderate')}).\n"
-                f"- You can upload a new leaf photo right here using the camera/image button for instant ML pathology diagnosis.",
-                ["What should I do if blight is detected?", f"Check moisture & humidity in {t['field_name']}"],
-            )
-        return (
-            f"No disease has been logged for **{t['field_name']}** yet. Upload a leaf photo using the image button in chat to run the 22-class EfficientNet-B0 plant pathology detector.",
-            [f"Show growth stage for {t['field_name']}", "Check farm-wide status"],
-        )
-
-    if any(k in q for k in ["all", "farm", "summary", "brief", "today", "status", "which"]):
-        lines = [f"**Farm Daily Pulse**: {farm['attention_count']} of {farm['total_fields']} fields need attention ({farm['healthy_count']} healthy)."]
-        for f in fields[:6]:
-            lines.append(
-                f"- **{f['field_name']}** ({f['crop_type']}): {f.get('current_moisture_pct', '—')}% moisture, pH {f.get('soil_ph', '—')}, {f.get('growth_stage', 'Vegetative')} — {f['decision_label']}"
-            )
-        return ("\n".join(lines), followups)
-
-    # Default targeted field answer (works great for follow-ups & voice mode!)
-    if voice_mode:
-        return (
-            f"{t['field_name']} growing {t['crop_type']} is in {t.get('growth_stage', 'vegetative')} stage. "
-            f"Moisture is {t.get('current_moisture_pct', 0)} percent, soil pH is {t.get('soil_ph', 6.5)}, and 128-hour rainfall is {t.get('rain_128h_mm', 0)} millimeters. "
-            f"{t['decision_label']}. Recommended irrigation is {t['recommended_litres']:.0f} litres.",
-            followups,
-        )
-
-    return (
-        f"**{t['field_name']} ({t['crop_type']})** — Live Field Snapshot:\n"
-        f"- **Moisture & Irrigation**: {t.get('current_moisture_pct', '—')}% (target {t['threshold_low']}–{t['threshold_high']}%) · Recommended: **{t['recommended_litres']:,.0f} L** ({t['recommended_mm']:.1f} mm)\n"
-        f"- **Growth Stage**: {t.get('growth_stage', 'Vegetative')} (Day {gs.get('days_since_sowing', 1)}/{gs.get('total_cycle_days', 110)}, {gs.get('progress_pct', 0)}%)\n"
-        f"- **Soil pH & Rain**: pH **{t.get('soil_ph', 6.5)}** ({(t.get('soil_ph_status') or 'optimal').replace('_', ' ')}) · 128h rain **{t.get('rain_128h_mm', 0):.1f} mm**\n"
-        f"- **Status**: {t['decision_label']}",
-        followups,
-    )
+    for f in fields:
+        econ = f["estimated_economics"] or {}
+        weather = f["weather"]
+        alerts = ", ".join(a["type"] for a in f["alerts"]) or "none recorded"
+        prediction = f["prediction"] or {}
+        lines.extend([
+            f"**{f['field_name']} ({f['crop_type']})**",
+            f"- Moisture: {_available(f['current_moisture_pct'], '%')} ({f['freshness']}, "
+            f"{_available(f['observed_at'])}); {f['decision_label']}. Soil pH: {_available(f['soil_ph'])}.",
+            f"- Weather: {_available(weather['temperature_c'], ' °C')} ({weather['freshness']}); "
+            f"forecast rain: {_available(weather['rainfall_24h_mm'], ' mm')}.",
+            f"- Irrigation estimate: {_available(f['recommended_litres'], ' L')}. "
+            f"Active alerts: {alerts}. Approved moisture forecast: "
+            f"{_available(prediction.get('predicted_moisture_pct'), '%')}.",
+            f"- Growth stage: {f['growth_stage']}. Expected harvest: {_available(econ.get('expected_harvest_date'))}; "
+            f"marketable yield: {_available(econ.get('expected_marketable_yield_kg'), ' kg')}.",
+            f"- Estimated revenue: {_available(econ.get('estimated_revenue_inr'), ' INR')}; "
+            f"profit after recorded costs: {_available(econ.get('estimated_profit_after_recorded_costs_inr'), ' INR')}.",
+        ])
+        if f["economics_limitation"]:
+            lines.append(f"- {f['economics_limitation']}")
+    for key, label in (("estimated_revenue_inr", "Estimated revenue"),
+                       ("estimated_profit_after_recorded_costs_inr", "Estimated profit after recorded costs")):
+        total = evidence[key]
+        lines.append(f"{label} for {total['fields_with_value']} of {total['fields_in_scope']} fields: "
+                     f"{_available(total['sum'], ' INR')}.")
+    lines.append("Revenue uses expected marketable kilograms × configured price per kilogram. "
+                 "Estimated profit subtracts configured production costs. " + evidence["financial_limitations"])
+    return "\n".join(lines)
 
 
 @copilot_router.post("/chat")
@@ -375,148 +290,67 @@ async def copilot_chat(
     lang = (payload.language or current_user.preferred_language or "en")[:2].lower()
     if lang not in {"en", "hi", "kn", "ta"}:
         lang = "en"
+    farm = _build_farm_decision(db, current_user, payload.field_id)
+    if payload.field_id is not None and not farm["fields"]:
+        raise HTTPException(status_code=404, detail="Field not found")
 
-    # Load or create Conversation for persistent memory
-    conv = None
     if payload.conversation_id:
-        try:
-            conv = (
-                db.query(Conversation)
-                .filter(Conversation.id == UUID(payload.conversation_id), Conversation.user_id == current_user.id)
-                .first()
-            )
-        except Exception:
-            conv = None
-    if conv is None:
-        title_snippet = (payload.message.strip() or "Farm conversation")[:48]
-        conv = Conversation(user_id=current_user.id, title=title_snippet, language=lang)
-        db.add(conv)
-        db.commit()
-        db.refresh(conv)
-
-    # Fetch recent conversation history for follow-up context
-    prev_msgs = (
-        db.query(Message)
-        .filter(Message.conversation_id == conv.id)
-        .order_by(Message.created_at.desc())
-        .limit(10)
-        .all()
-    )
-    history = [{"role": m.role, "content": m.content} for m in reversed(prev_msgs)]
-
-    # Fetch persistent farmer memory facts
-    memories = db.query(FarmerMemory).filter(FarmerMemory.user_id == current_user.id).limit(15).all()
-    memory_ctx = [{"key": m.memory_key, "value": m.memory_value} for m in memories]
-
-    # Save user message
-    user_msg = Message(conversation_id=conv.id, user_id=current_user.id, role="user", content=payload.message)
-    db.add(user_msg)
-    conv.last_message_at = datetime.now(timezone.utc)
-    db.commit()
-
-    farm = _build_farm_decision(db, current_user)
-    target_field = _match_field_from_text(payload.message, farm["fields"], payload.field_id)
-    next_crops = []
-    if target_field:
-        next_crops = predict_next_best_crops(
-            current_crop=target_field["crop_type"],
-            soil_type=target_field.get("soil_type") or "loam",
-            soil_ph=float(target_field.get("soil_ph") or 6.5),
-            avg_moisture=float(target_field.get("current_moisture_pct") or 35.0),
-            area_acres=float(target_field.get("area_acres") or 1.0),
-            water_budget_litres=current_user.daily_water_budget_litres,
-            rainfall_7d_mm=float(target_field.get("rain_128h_mm") or 0.0),
-        )
-
-    provider = "verdant_live_rag"
-    reply = ""
-    followups: list[str] = []
-
-    if settings.SARVAM_API_KEY:
-        try:
-            system_ctx = {
-                "farm_summary": {
-                    "total_fields": farm["total_fields"],
-                    "attention_count": farm["attention_count"],
-                    "healthy_count": farm["healthy_count"],
-                },
-                "fields": farm["fields"],
-                "target_field_next_best_crops": next_crops,
-                "farmer_memory": memory_ctx,
-            }
-            llm_messages = [
-                {
-                    "role": "system",
-                    "content": (
-                        f"You are Verdant agricultural AI. Answer in language '{lang}'. "
-                        f"{'Keep your answer concise and natural for spoken voice conversation (2-3 sentences).' if payload.voice_mode else 'Give structured, cited, Perplexity-style answers using markdown bullets.'} "
-                        f"Use ONLY this live farm data: {json.dumps(system_ctx)[:4500]}"
-                    ),
-                },
-                *history[-6:],
-                {"role": "user", "content": payload.message},
-            ]
-            async with httpx.AsyncClient(timeout=14) as client:
-                resp = await client.post(
-                    "https://api.sarvam.ai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.SARVAM_API_KEY}", "Content-Type": "application/json"},
-                    json={"model": "sarvam-m", "messages": llm_messages, "temperature": 0.2, "max_tokens": 420},
-                )
-            if resp.status_code == 200:
-                reply = resp.json()["choices"][0]["message"]["content"]
-                provider = "sarvam_ai"
-        except Exception:
-            pass
-
-    if not reply:
-        reply, followups = _build_local_perplexity_reply(
-            payload.message, farm, target_field, next_crops, history, payload.voice_mode
-        )
+        conv = db.query(Conversation).filter(
+            Conversation.id == payload.conversation_id, Conversation.user_id == current_user.id
+        ).first()
+        if conv is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
     else:
-        followups = [
-            f"What should I grow next in {target_field['field_name']}?" if target_field else "Which field needs attention?",
-            "Show soil pH and 128h rain summary",
-        ]
-
-    # Save assistant message
-    asst_msg = Message(
-        conversation_id=conv.id,
-        user_id=current_user.id,
-        role="assistant",
-        content=reply,
-        provider_used=provider,
-    )
-    db.add(asst_msg)
+        conv = Conversation(user_id=current_user.id, title=payload.message.strip()[:48], language=lang)
+        db.add(conv)
+        db.flush()
+    prev_msgs = db.query(Message).filter(
+        Message.conversation_id == conv.id, Message.user_id == current_user.id, Message.role == "user"
+    ).order_by(Message.created_at.desc()).limit(6).all()
+    history = [{"role": "user", "content": m.content} for m in reversed(prev_msgs)]
+    evidence = collect_chat_evidence(db, current_user.id, farm["fields"])
+    conversation_id = conv.id
+    db.add(Message(conversation_id=conversation_id, user_id=current_user.id, role="user", content=payload.message))
     conv.last_message_at = datetime.now(timezone.utc)
     db.commit()
 
-    sources = [
-        {
-            "label": f"{f['field_name']} ({f['crop_type']})",
-            "moisture": f"{f['current_moisture_pct']}%" if f["current_moisture_pct"] is not None else "N/A",
-            "ph": f"pH {f['soil_ph']}" if f.get("soil_ph") is not None else "N/A",
-            "rain": f"{f.get('rain_128h_mm', 0)}mm",
-            "field_id": f["field_id"],
-        }
-        for f in (([target_field] if target_field else []) + [x for x in farm["fields"] if not target_field or x["field_id"] != target_field["field_id"]])[:3]
-    ]
+    result = None
+    if evidence["fields"]:
+        result = await explain_farm_evidence(payload.message, evidence, history, lang, payload.voice_mode)
+    provider, reply = result if result else ("verdant_evidence", _render_evidence(evidence))
 
+    db.add(Message(conversation_id=conversation_id, user_id=current_user.id, role="assistant",
+                   content=reply, provider_used=provider))
+    conv.last_message_at = datetime.now(timezone.utc)
+    db.commit()
     return {
         "reply": reply,
-        "conversation_id": str(conv.id),
+        "conversation_id": str(conversation_id),
         "language": lang,
         "provider": provider,
-        "sources": sources,
-        "follow_up_questions": followups,
-        "target_field": target_field,
-        "next_best_crops": next_crops,
+        "reply_language": lang if result else "en",
+        "scope": "field" if payload.field_id is not None else "farm",
+        "evidence": evidence,
+        "sources": [
+            {"label": f"{f['field_name']} ({f['crop_type']})", "field_id": f["field_id"],
+             "moisture": _available(f["current_moisture_pct"], "%"), "ph": _available(f["soil_ph"]),
+             "rain": _available(f["rain_128h_mm"], " mm")}
+            for f in evidence["fields"]
+        ],
+        "follow_up_questions": [],
+        "target_field": farm["fields"][0] if payload.field_id is not None else None,
+        "next_best_crops": [],
         "actions": [],
     }
 
 
 @copilot_router.get("/diagnostics")
 def copilot_diagnostics(current_user: Profile = Depends(get_current_user)):
-    return {"sarvam_configured": bool(settings.SARVAM_API_KEY), "ollama_base_url": settings.OLLAMA_BASE_URL}
+    return {
+        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "openrouter_configured": bool(settings.OPENROUTER_API_KEY),
+        "sarvam_configured": bool(settings.SARVAM_API_KEY),
+    }
 
 
 @conversations_router.get("/")

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react"
 import Link from "next/link"
+import { useI18n } from "@/lib/i18n"
 import { AppShell } from "@/components/AppShell"
 import { api } from "@/lib/api"
 import {
@@ -14,6 +15,7 @@ import {
 } from "lucide-react"
 
 export default function GuidancePage() {
+  const { t } = useI18n()
   const [items, setItems] = useState<any[]>([])
   const [briefFields, setBriefFields] = useState<any[]>([])
   const [selectedFieldId, setSelectedFieldId] = useState<number | null>(null)
@@ -36,10 +38,13 @@ export default function GuidancePage() {
 
   useEffect(() => {
     if (!selectedFieldId) return
+    setNextCropData(null)
+    let active = true
     api
       .get(`/api/v1/agronomy/next-crop/${selectedFieldId}`)
-      .then(setNextCropData)
-      .catch(() => setNextCropData(null))
+      .then((value) => { if (active) setNextCropData(value) })
+      .catch(() => { if (active) setNextCropData({ limitation: "Crop recommendations could not be loaded." }) })
+    return () => { active = false }
   }, [selectedFieldId])
 
   const briefById = new Map<number, any>(briefFields.map((f) => [f.field_id, f]))
@@ -48,16 +53,14 @@ export default function GuidancePage() {
     <AppShell>
       <div className="space-y-6">
         <div>
-          <h1 className="font-editorial text-[26px] font-semibold">Agronomy & Watering Guidance</h1>
-          <p className="text-[13.5px] text-[var(--text-secondary)]">
-            FAO-56 irrigation advice, automatic crop growth stage tracking, soil pH health, and next-best-crop profit predictor
-          </p>
+          <h1 className="font-editorial text-[26px] font-semibold">{t("guide.title")}</h1>
+          <p className="text-[13.5px] text-[var(--text-secondary)]">{t("guide.intro")} </p>
         </div>
 
         {loading ? (
-          <div className="v-card p-6 text-[13.5px]">Loading guidance & ML predictions...</div>
+          <div className="v-card p-6 text-[13.5px]">{t("guide.loading")}</div>
         ) : items.length === 0 ? (
-          <div className="v-card p-6 text-[13.5px]">Register a field to receive FAO-56 & ML irrigation guidance.</div>
+          <div className="v-card p-6 text-[13.5px]">{t("guide.empty")}</div>
         ) : (
           <>
             {/* Per-Field Guidance + Growth Stage + Soil pH */}
@@ -73,7 +76,7 @@ export default function GuidancePage() {
                           {g.field_name}
                         </Link>
                         <div className="text-[12.5px] text-[var(--text-muted)]">
-                          {bf?.crop_type || "Crop"} · Target {g.threshold_low}%–{g.threshold_high}%
+                          {bf?.crop_type || t("field.crop")} {t("guide.targetHint")} {g.threshold_low}%–{g.threshold_high}%
                           {g.et0_mm != null ? ` · ET0 ${g.et0_mm} mm/day` : ""}
                         </div>
                       </div>
@@ -85,15 +88,13 @@ export default function GuidancePage() {
                     <p className="text-[13.5px] text-[var(--text-secondary)] leading-relaxed">{g.summary}</p>
 
                     {/* Automatic Growth Stage Progress */}
-                    {gs && (
+                    {gs?.auto_tracked && (
                       <div className="p-3 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)] space-y-1.5">
                         <div className="flex items-center justify-between text-[12px]">
                           <span className="font-semibold flex items-center gap-1.5 text-[var(--text-primary)]">
-                            <Sprout size={14} className="text-[var(--status-healthy)]" />
-                            Stage: {gs.current_stage}
+                            <Sprout size={14} className="text-[var(--status-healthy)]" />{t("guide.stageLabel")} {gs.current_stage}
                           </span>
-                          <span className="mono text-[var(--text-muted)]">
-                            Day {gs.days_since_sowing}/{gs.total_cycle_days} ({gs.progress_pct}%)
+                          <span className="mono text-[var(--text-muted)]">{t("field.day")} {gs.days_since_sowing}/{gs.total_cycle_days} ({gs.progress_pct}%)
                           </span>
                         </div>
                         <div className="h-2 rounded-full bg-[var(--bg-card)] overflow-hidden border border-[var(--border-hairline)]">
@@ -102,9 +103,7 @@ export default function GuidancePage() {
                             style={{ width: `${Math.min(100, gs.progress_pct)}%` }}
                           />
                         </div>
-                        <div className="text-[11.5px] text-[var(--text-muted)]">
-                          Next stage: {gs.next_stage} (~{gs.days_to_next_stage} days)
-                        </div>
+                        <div className="text-[11.5px] text-[var(--text-muted)]">{t("guide.nextStage")} {gs.next_stage} (~{gs.days_to_next_stage} {t("guide.days")} </div>
                       </div>
                     )}
 
@@ -113,10 +112,9 @@ export default function GuidancePage() {
                       <div className="flex items-start gap-2.5 text-[12.5px] text-[var(--text-secondary)]">
                         <FlaskConical size={15} className="text-[var(--accent)] mt-0.5 shrink-0" />
                         <div>
-                          <span className="font-semibold text-[var(--text-primary)] mono">
-                            Soil pH {bf.soil_ph}
+                          <span className="font-semibold text-[var(--text-primary)] mono">{t("field.ph")} {bf.soil_ph}
                           </span>{" "}
-                          ({(bf.soil_ph_status || "optimal").replace("_", " ")}, target {bf.soil_ph_optimal_min}–{bf.soil_ph_optimal_max}).{" "}
+                          ({(bf.soil_ph_status || "optimal").replace("_", " ")}{t("guide.targetRange")} {bf.soil_ph_optimal_min}–{bf.soil_ph_optimal_max}).{" "}
                           {bf.soil_ph_advice}
                         </div>
                       </div>
@@ -127,7 +125,7 @@ export default function GuidancePage() {
                         href={`/fields/${g.field_id}`}
                         className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--accent)] hover:underline"
                       >
-                        <span>Open Field & Log Data</span>
+                        <span>{t("guide.open")}</span>
                         <ArrowRight size={13} />
                       </Link>
                     </div>
@@ -142,11 +140,9 @@ export default function GuidancePage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <TrendingUp size={18} className="text-[var(--accent)]" />
-                    <h2 className="text-[17px] font-semibold">Next-Best-Crop Rotation & Profit Predictor</h2>
+                    <h2 className="text-[17px] font-semibold">{t("guide.rotation")}</h2>
                   </div>
-                  <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                    Ranked using your field&apos;s soil type, soil pH, water availability, and crop rotation synergy for maximum yield & profit
-                  </p>
+                  <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">{t("guide.rank")} </p>
                 </div>
                 {briefFields.length > 0 && (
                   <select
@@ -177,34 +173,22 @@ export default function GuidancePage() {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                            #{idx + 1} Best Match
-                          </div>
+                            #{idx + 1} {t("guide.match")} </div>
                           <div className="font-editorial text-[20px] font-semibold text-[var(--text-primary)]">
                             {rec.crop}
                           </div>
                         </div>
                         <span className="mono text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
-                          {rec.match_score}% fit
-                        </span>
+                          {rec.match_score}{t("guide.fit")} </span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-[12.5px] pt-1">
                         <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-                          <div className="text-[11px] text-[var(--text-muted)]">Est. Net Profit</div>
-                          <div className="font-semibold mono text-[var(--status-healthy)]">
-                            ₹{Number(rec.estimated_profit_inr_acre).toLocaleString()}/ac
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-                          <div className="text-[11px] text-[var(--text-muted)]">Expected Yield</div>
-                          <div className="font-semibold mono">{rec.expected_yield_t_acre} t/acre</div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-                          <div className="text-[11px] text-[var(--text-muted)]">pH Band</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">{t("guide.phBand")}</div>
                           <div className="font-semibold mono">{rec.ph_range}</div>
                         </div>
                         <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-                          <div className="text-[11px] text-[var(--text-muted)]">Water Need</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">{t("guide.water")}</div>
                           <div className="font-semibold capitalize">{rec.water_need} ({rec.cycle_days}d)</div>
                         </div>
                       </div>
@@ -226,7 +210,7 @@ export default function GuidancePage() {
                   ))}
                 </div>
               ) : (
-                <div className="text-[13px] text-[var(--text-muted)]">Select a field to view crop rotation predictions.</div>
+                <div className="text-[13px] text-[var(--text-muted)]">{t("guide.choose")}</div>
               )}
             </section>
           </>

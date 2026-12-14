@@ -2,21 +2,24 @@
 
 import React, { useMemo } from "react"
 import type * as echarts from "echarts"
+import { useI18n } from "@/lib/i18n"
 import { EChartBox } from "@/components/EChartBox"
 
 export function StatusDonutChart({
   counts,
   height = 220,
 }: {
-  counts: { healthy: number; attention: number; critical: number; stale: number }
+  counts: { healthy: number; attention: number; critical: number; stale: number; noData?: number }
   height?: number
 }) {
+  const { t } = useI18n()
   const option = useMemo<echarts.EChartsCoreOption>(() => {
     const data = [
-      { value: counts.healthy, name: "Healthy", itemStyle: { color: "#16794B" } },
-      { value: counts.attention, name: "Needs Review", itemStyle: { color: "#B45309" } },
-      { value: counts.critical, name: "Critical", itemStyle: { color: "#C82829" } },
-      { value: counts.stale, name: "Stale", itemStyle: { color: "#647F9B" } },
+      { value: counts.healthy, name: t("field.status.healthy"), itemStyle: { color: "#16794B" } },
+      { value: counts.attention, name: t("field.status.needs_review"), itemStyle: { color: "#B45309" } },
+      { value: counts.critical, name: t("field.status.critical"), itemStyle: { color: "#C82829" } },
+      { value: counts.stale, name: t("field.status.stale"), itemStyle: { color: "#647F9B" } },
+      { value: counts.noData ?? 0, name: t("field.status.no_data"), itemStyle: { color: "#A0A69F" } },
     ].filter((d) => d.value > 0)
 
     return {
@@ -29,20 +32,20 @@ export function StatusDonutChart({
       },
       series: [
         {
-          name: "Field Status",
+          name: t("home.fieldHealth"),
           type: "pie",
           radius: ["50%", "76%"],
           center: ["50%", "44%"],
           avoidLabelOverlap: true,
           itemStyle: { borderRadius: 6, borderColor: "#FFFEFA", borderWidth: 2 },
           label: { show: false },
-          data: data.length > 0 ? data : [{ value: 1, name: "No fields", itemStyle: { color: "#E6E7E2" } }],
+          data,
         },
       ],
     }
-  }, [counts])
+  }, [counts, t])
 
-  return <EChartBox option={option} height={height} />
+  return <EChartBox option={option} height={height} description={t("home.fieldHealth")} />
 }
 
 export function CropAreaPieChart({
@@ -52,11 +55,12 @@ export function CropAreaPieChart({
   fields: { crop_type: string; area_acres: number }[]
   height?: number
 }) {
+  const { t } = useI18n()
   const option = useMemo<echarts.EChartsCoreOption>(() => {
     const palette = ["#184E3B", "#43866A", "#0EA5E9", "#B45309", "#647F9B", "#76A44C"]
     const byCrop: Record<string, number> = {}
     for (const f of fields) {
-      const c = f.crop_type || "Other"
+      const c = f.crop_type ? t(`crop.${f.crop_type.toLowerCase()}`, f.crop_type) : t("common.unavailable")
       byCrop[c] = (byCrop[c] || 0) + Number(f.area_acres || 0)
     }
     const data = Object.entries(byCrop).map(([name, val], i) => ({
@@ -75,17 +79,17 @@ export function CropAreaPieChart({
       },
       series: [
         {
-          name: "Crop Acres",
+          name: t("home.cropArea"),
           type: "pie",
           radius: ["48%", "75%"],
           center: ["50%", "44%"],
           itemStyle: { borderRadius: 6, borderColor: "#FFFEFA", borderWidth: 2 },
           label: { show: false },
-          data: data.length > 0 ? data : [{ value: 1, name: "No data", itemStyle: { color: "#E6E7E2" } }],
+          data,
         },
       ],
     }
-  }, [fields])
+  }, [fields, t])
 
-  return <EChartBox option={option} height={height} />
+  return <EChartBox option={option} height={height} description={t("home.cropArea")} />
 }

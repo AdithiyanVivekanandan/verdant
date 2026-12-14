@@ -3,11 +3,13 @@ FROM python:3.12-slim
 WORKDIR /app
 
 COPY infosys/backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --timeout 60 --retries 4 -r requirements.txt
+RUN pip install --no-cache-dir --timeout 60 --retries 4 --index-url https://download.pytorch.org/whl/cpu torch==2.12.0 torchvision==0.27.0 \
+    && pip install --no-cache-dir --timeout 60 --retries 4 "timm>=1.0,<2.0"
 
 COPY infosys/backend/ ./
 COPY services/ml-irrigation/benchmark_report.json /app/services/ml-irrigation/benchmark_report.json
 COPY services/vision/ /app/services/vision/
 
 EXPOSE 8004
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8004"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8004}\""]

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useRef, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
   Mic,
@@ -14,6 +14,7 @@ import {
   MessageSquare,
 } from "lucide-react"
 import { api } from "@/lib/api"
+import { Lang, useI18n } from "@/lib/i18n"
 
 interface VoiceMsg {
   id: string
@@ -29,6 +30,7 @@ export function VoiceAssistant({
   open: boolean
   onClose: () => void
 }) {
+  const { lang, t } = useI18n()
   const [messages, setMessages] = useState<VoiceMsg[]>([])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
@@ -38,7 +40,7 @@ export function VoiceAssistant({
   const [listening, setListening] = useState(false)
   const [speaking, setSpeaking] = useState(false)
   const [muted, setMuted] = useState(false)
-  const [voiceNote, setVoiceNote] = useState("Tap the microphone to talk about any field")
+  const [voiceNote, setVoiceNote] = useState("voice.askAny")
 
   const recognitionRef = useRef<any>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -55,26 +57,19 @@ export function VoiceAssistant({
   }, [muted])
 
   useEffect(() => {
-    openRef.current = open
-    if (!open) {
-      stopAllVoice()
-    }
-  }, [open])
-
-  useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
   }, [messages, loading])
 
-  function stopSpeaking() {
+  const stopSpeaking = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel()
     }
     setSpeaking(false)
-  }
+  }, [])
 
-  function stopListening() {
+  const stopListening = useCallback(() => {
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onend = null
@@ -85,14 +80,20 @@ export function VoiceAssistant({
       recognitionRef.current = null
     }
     setListening(false)
-  }
+  }, [])
 
-  function stopAllVoice() {
+  const stopAllVoice = useCallback(() => {
     stopListening()
     stopSpeaking()
-  }
+  }, [stopListening, stopSpeaking])
 
-  function speakText(text: string) {
+  useEffect(() => {
+    openRef.current = open
+    if (!open) stopAllVoice()
+    return stopAllVoice
+  }, [open, stopAllVoice])
+
+  function speakText(text: string, language: Lang = lang) {
     if (mutedRef.current || typeof window === "undefined" || !("speechSynthesis" in window)) {
       if (duplexRef.current && openRef.current) {
         startListening()
@@ -102,19 +103,19 @@ export function VoiceAssistant({
     stopSpeaking()
     const clean = text.replace(/\*\*/g, "").replace(/[#`]/g, "")
     const utter = new SpeechSynthesisUtterance(clean)
-    utter.lang = "en-IN"
+    utter.lang = `${language}-IN`
     utter.rate = 0.98
     utter.onstart = () => {
       setSpeaking(true)
-      setVoiceNote("Speaking response (tap mic to interrupt)")
+      setVoiceNote(t("voice.speaking"))
     }
     utter.onend = () => {
       setSpeaking(false)
       if (duplexRef.current && openRef.current) {
-        setVoiceNote("Listening for your follow-up...")
+        setVoiceNote(t("voice.followup"))
         startListening()
       } else {
-        setVoiceNote("Tap microphone to speak")
+        setVoiceNote(t("voice.tapMic"))
       }
     }
     utter.onerror = () => {
@@ -127,20 +128,20 @@ export function VoiceAssistant({
     if (typeof window === "undefined") return
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     if (!SpeechRec) {
-      setVoiceNote("Voice recognition is not supported in this browser; type below instead.")
+      setVoiceNote(t("voice.unsupported"))
       return
     }
     stopSpeaking()
     stopListening()
 
     const rec = new SpeechRec()
-    rec.lang = "en-IN"
+    rec.lang = `${lang}-IN`
     rec.interimResults = false
     rec.continuous = false
 
     rec.onstart = () => {
       setListening(true)
-      setVoiceNote("Listening... ask about moisture, pH, rain, stage, or diseases")
+      setVoiceNote(t("voice.listening"))
     }
 
     rec.onresult = (event: any) => {
@@ -154,9 +155,9 @@ export function VoiceAssistant({
     rec.onerror = (e: any) => {
       setListening(false)
       if (e?.error === "not-allowed") {
-        setVoiceNote("Microphone permission denied. Allow mic access or type below.")
+        setVoiceNote(t("voice.permissionDenied"))
       } else {
-        setVoiceNote("Did not catch that. Tap mic to try again.")
+        setVoiceNote(t("voice.unclear"))
       }
     }
 
@@ -179,37 +180,40 @@ export function VoiceAssistant({
     const userMsg: VoiceMsg = { id: `u-${Date.now()}`, role: "user", content: trimmed }
     setMessages((prev) => [...prev, userMsg])
     setLoading(true)
-    setVoiceNote("Fetching live field, soil pH, weather & ML data...")
+    setVoiceNote(t("voice.fetching"))
 
     try {
       const res = await api.post<{
         reply: string
+        reply_language: Lang
+        provider: string
         conversation_id: string
         sources?: VoiceMsg["sources"]
       }>("/api/v1/copilot/chat", {
         message: trimmed,
         conversation_id: conversationId,
         voice_mode: fromVoice || duplexMode,
+        language: lang,
       })
       if (res.conversation_id) setConversationId(res.conversation_id)
       const botMsg: VoiceMsg = {
         id: `a-${Date.now()}`,
         role: "assistant",
-        content: res.reply,
+        content: res.provider === "verdant_evidence" ? `${t("chat.evidenceFallback")}\n\n${res.reply}` : res.reply,
         sources: res.sources,
       }
       setMessages((prev) => [...prev, botMsg])
       if (fromVoice || !muted) {
-        speakText(res.reply)
+        speakText(res.reply, res.reply_language)
       } else {
-        setVoiceNote("Ready")
+        setVoiceNote(t("voice.ready"))
       }
     } catch {
       setMessages((prev) => [
         ...prev,
         { id: `e-${Date.now()}`, role: "assistant", content: "Could not reach the farm assistant right now. Please try again." },
       ])
-      setVoiceNote("Connection issue")
+      setVoiceNote(t("voice.connection"))
     } finally {
       setLoading(false)
     }
@@ -233,9 +237,9 @@ export function VoiceAssistant({
               }`}
             />
             <div>
-              <div className="text-[14px] font-semibold text-[var(--text-primary)]">Verdant Voice Assistant</div>
+              <div className="text-[14px] font-semibold text-[var(--text-primary)]">{t("voice.browserTitle")}</div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                {duplexMode ? "Full-duplex hands-free" : "Semi-duplex push-to-talk"}
+                {duplexMode ? t("voice.handsFree") : t("voice.pushTalk")}
               </div>
             </div>
           </div>
@@ -243,7 +247,7 @@ export function VoiceAssistant({
             <button
               type="button"
               onClick={() => setDuplexMode((v) => !v)}
-              title="Toggle full-duplex / semi-duplex"
+              title={t("voice.mode")}
               className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
                 duplexMode
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/30"
@@ -251,7 +255,7 @@ export function VoiceAssistant({
               }`}
             >
               <Radio size={12} className="inline mr-1" />
-              {duplexMode ? "Full" : "Semi"}
+              {duplexMode ? t("voice.auto") : t("voice.manual")}
             </button>
             <button
               type="button"
@@ -259,7 +263,7 @@ export function VoiceAssistant({
                 if (speaking) stopSpeaking()
                 setMuted((m) => !m)
               }}
-              aria-label={muted ? "Unmute voice" : "Mute voice"}
+              aria-label={muted ? t("voice.unmute") : t("voice.mute")}
               className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-card)]"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -267,7 +271,8 @@ export function VoiceAssistant({
             <Link
               href="/chat"
               onClick={onClose}
-              title="Open full ChatGPT/Perplexity view"
+              title={t("nav.chat")}
+              aria-label={t("nav.chat")}
               className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-card)]"
             >
               <ArrowUpRight size={16} />
@@ -275,7 +280,7 @@ export function VoiceAssistant({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close voice assistant"
+              aria-label={t("voice.close")}
               className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-card)]"
             >
               <X size={16} />
@@ -289,16 +294,14 @@ export function VoiceAssistant({
             <div className="v-panel p-4 space-y-3">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
                 <MessageSquare size={15} className="text-[var(--accent)]" />
-                <span>Talk to any field on your farm</span>
+                <span>{t("voice.askAny")}</span>
               </div>
-              <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
-                Ask naturally by voice or text about soil moisture, pH levels, crop growth stage, recent rain, or next best crop.
-              </p>
+              <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">{t("voice.askHint")} </p>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  "Which field needs irrigation today?",
-                  "Check soil pH and rain summary",
-                  "What crop should I grow next?",
+                  t("voice.firstQuestion"),
+                  t("voice.secondQuestion"),
+                  t("voice.thirdQuestion"),
                 ].map((q) => (
                   <button
                     key={q}
@@ -340,13 +343,13 @@ export function VoiceAssistant({
           ))}
 
           {loading && (
-            <div className="text-[12px] text-[var(--text-muted)]">Checking live sensor & weather data...</div>
+            <div className="text-[12px] text-[var(--text-muted)]">{t("voice.checking")}</div>
           )}
         </div>
 
         {/* Voice Control Bar */}
         <div className="px-4 py-2.5 bg-[var(--bg-raised)] border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
-          <span className="text-[11.5px] text-[var(--text-secondary)] truncate">{voiceNote}</span>
+          <span className="text-[11.5px] text-[var(--text-secondary)] truncate">{t(voiceNote)}</span>
           <button
             type="button"
             onClick={() => (listening ? stopListening() : startListening())}
@@ -357,7 +360,7 @@ export function VoiceAssistant({
             }`}
           >
             {listening ? <MicOff size={14} /> : <Mic size={14} />}
-            <span>{listening ? "Stop" : speaking ? "Interrupt" : "Speak"}</span>
+            <span>{listening ? t("voice.stopListening") : speaking ? t("voice.interrupt") : t("voice.speak")}</span>
           </button>
         </div>
 
@@ -373,7 +376,7 @@ export function VoiceAssistant({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about any field..."
+            placeholder={t("voice.placeholder")}
             className="v-input flex-1 py-2 text-[13.5px]"
           />
           <button type="submit" disabled={!input.trim() || loading} className="v-btn-primary py-2 px-3">

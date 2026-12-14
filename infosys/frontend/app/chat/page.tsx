@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { SpeakButton } from "@/components/SpeakButton"
+import { Lang, useI18n } from "@/lib/i18n"
 import { AppShell } from "@/components/AppShell"
 import { api, getAuthToken } from "@/lib/api"
 import {
@@ -18,6 +20,8 @@ import {
   ShieldAlert,
   CheckCircle2,
 } from "lucide-react"
+
+import type { FieldOption } from "@/lib/farmData"
 
 interface ThreadItem {
   id: string
@@ -36,7 +40,7 @@ interface ChatSource {
 
 interface VisionResult {
   diagnosis_label: string
-  confidence: number
+  confidence: number | null
   severity: string
   recommendations: string[]
   provider: string
@@ -50,19 +54,28 @@ interface ChatMessage {
   sources?: ChatSource[]
   followups?: string[]
   vision?: VisionResult
+  replyLanguage?: Lang
+  evidenceFallback?: boolean
 }
 
 export default function ChatPage() {
+  const { lang, t } = useI18n()
   const [threads, setThreads] = useState<ThreadItem[]>([])
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [fields, setFields] = useState<any[]>([])
+  const [fields, setFields] = useState<FieldOption[]>([])
+  const [fieldError, setFieldError] = useState("")
   const [selectedFieldId, setSelectedFieldId] = useState<number | null>(null)
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [listening, setListening] = useState(false)
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [voiceError, setVoiceError] = useState("")
+  const recorder = useRef<MediaRecorder | null>(null)
+  const cancelVoice = useRef<(() => void) | undefined>()
+  useEffect(() => () => cancelVoice.current?.(), [])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -78,15 +91,17 @@ export default function ChatPage() {
 
   useEffect(() => {
     loadThreads()
-    api
-      .get<any[]>("/api/v1/fields/")
-      .then((res) => {
-        if (Array.isArray(res) && res.length > 0) {
-          setFields(res)
-          setSelectedFieldId(res[0].id)
-        }
+    let active = true
+    api.get<FieldOption[]>("/api/v1/fields/")
+      .then((options) => {
+        if (!active) return
+        setFields(options)
+        setSelectedFieldId((id) => options.some((field) => field.id === id) ? id : null)
       })
-      .catch(() => {})
+      .catch((error: Error) => {
+        if (active) setFieldError(error.message)
+      })
+    return () => { active = false }
   }, [loadThreads])
 
   useEffect(() => {
@@ -144,6 +159,8 @@ export default function ChatPage() {
     try {
       const res = await api.post<{
         reply: string
+        provider: string
+        reply_language: Lang
         conversation_id: string
         sources?: ChatSource[]
         follow_up_questions?: string[]
@@ -151,6 +168,7 @@ export default function ChatPage() {
         message: trimmed,
         conversation_id: activeConvId,
         field_id: selectedFieldId,
+        language: lang,
         voice_mode: false,
       })
 
@@ -165,6 +183,8 @@ export default function ChatPage() {
           id: `a-${Date.now()}`,
           role: "assistant",
           content: res.reply,
+          replyLanguage: res.reply_language,
+          evidenceFallback: res.provider === "verdant_evidence",
           sources: res.sources,
           followups: res.follow_up_questions,
         },
@@ -175,7 +195,7 @@ export default function ChatPage() {
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          content: "Could not fetch farm response. Please check your connection and try again.",
+          content: t("chat.responseError"),
         },
       ])
     } finally {
@@ -190,14 +210,14 @@ export default function ChatPage() {
 
     const previewUrl = URL.createObjectURL(file)
     const activeField = fields.find((f) => f.id === selectedFieldId)
-    const cropHint = activeField?.crop_type || "Tomato"
+    const cropHint = activeField?.crop_type
 
     setMessages((prev) => [
       ...prev,
       {
         id: `img-u-${Date.now()}`,
         role: "user",
-        content: `Uploaded leaf photo for ML disease detection (${activeField ? activeField.field_name : cropHint})`,
+        content: `Uploaded leaf photo for ML disease detection (${activeField?.field_name || t("chat.farm")})`,
         vision: {
           diagnosis_label: "",
           confidence: 0,
@@ -214,7 +234,7 @@ export default function ChatPage() {
       const form = new FormData()
       form.append("file", file)
       if (selectedFieldId) form.append("field_id", String(selectedFieldId))
-      form.append("crop_type", cropHint)
+      if (cropHint) form.append("crop_type", cropHint)
 
       const token = getAuthToken()
       const res = await fetch("/api/v1/vision/diagnose-upload", {
@@ -230,10 +250,10 @@ export default function ChatPage() {
         {
           id: `img-a-${Date.now()}`,
           role: "assistant",
-          content: `**Plant Pathology ML Result**: **${data.diagnosis_label}** (${Math.round(data.confidence * 100)}% confidence, severity: ${data.severity}).`,
+          content: `**Leaf assessment**: **${data.diagnosis_label}**${data.confidence == null ? "" : ` (${Math.round(data.confidence * 100)}% model score)`}.`,
           vision: data,
           followups: [
-            `How should I treat ${data.diagnosis_label} on ${cropHint}?`,
+            `How should I treat ${data.diagnosis_label} on ${cropHint || "this crop"}?`,
             `Should I adjust irrigation for ${activeField?.field_name || "this field"}?`,
           ],
         },
@@ -252,19 +272,104 @@ export default function ChatPage() {
     }
   }
 
-  function startVoiceDictation() {
-    if (typeof window === "undefined") return
+  function appendTranscript(transcript: string) {
+    setInput((prev) => prev ? `${prev} ${transcript}` : transcript)
+  }
+
+  function browserDictation() {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!SpeechRec) return
-    const rec = new SpeechRec()
-    rec.lang = "en-IN"
-    rec.onstart = () => setListening(true)
-    rec.onend = () => setListening(false)
-    rec.onresult = (ev: any) => {
-      const t = ev.results?.[0]?.[0]?.transcript?.trim()
-      if (t) setInput((prev) => (prev ? `${prev} ${t}` : t))
+    if (!SpeechRec) return setVoiceError("voice.browserUnavailable")
+    const recognition = new SpeechRec()
+    recognition.lang = `${lang}-IN`
+    recognition.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim()
+      if (transcript) appendTranscript(transcript)
     }
-    rec.start()
+    recognition.onerror = () => setVoiceError("voice.browserUnavailable")
+    recognition.onend = () => setVoiceBusy(false)
+    try {
+      cancelVoice.current = () => recognition.abort()
+      setVoiceBusy(true)
+      setVoiceError("")
+      recognition.start()
+    } catch {
+      setVoiceBusy(false)
+      setVoiceError("voice.browserUnavailable")
+    }
+  }
+
+  async function toggleVoiceDictation() {
+    if (recorder.current?.state === "recording") {
+      recorder.current.stop()
+      return
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("voice.unavailable")
+      return
+    }
+    const controller = new AbortController()
+    let stream: MediaStream | undefined
+    let timer: number | undefined
+    cancelVoice.current = () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      stream?.getTracks().forEach((track) => track.stop())
+    }
+    setVoiceBusy(true)
+    setVoiceError("")
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (controller.signal.aborted) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      const recording = new MediaRecorder(stream)
+      const chunks: Blob[] = []
+      recording.ondataavailable = (event) => chunks.push(event.data)
+      recording.onstop = async () => {
+        window.clearTimeout(timer)
+        stream?.getTracks().forEach((track) => track.stop())
+        recorder.current = null
+        if (controller.signal.aborted) return
+        setListening(false)
+        try {
+          const token = getAuthToken()
+          if (!token) throw new Error("Sign-in required")
+          const audio = new Blob(chunks, { type: recording.mimeType })
+          const response = await fetch(`/api/v1/speech/transcribe?language=${lang}`, {
+            method: "POST", body: audio, signal: controller.signal,
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": audio.type },
+          })
+          if (!response.ok) throw new Error("Transcription failed")
+          const data = await response.json()
+          appendTranscript(data.transcript)
+        } catch {
+          if (!controller.signal.aborted) setVoiceError("voice.unavailable")
+        } finally {
+          if (!controller.signal.aborted) setVoiceBusy(false)
+        }
+      }
+      recording.onerror = () => {
+        if (controller.signal.aborted) return
+        cancelVoice.current?.()
+        recorder.current = null
+        setListening(false)
+        setVoiceBusy(false)
+        setVoiceError("voice.unavailable")
+      }
+      recording.start()
+      recorder.current = recording
+      timer = window.setTimeout(() => {
+        if (recording.state === "recording") recording.stop()
+      }, 20_000)
+      setListening(true)
+    } catch {
+      if (!controller.signal.aborted) {
+        cancelVoice.current?.()
+        setVoiceBusy(false)
+        setVoiceError("voice.unavailable")
+      }
+    }
   }
 
   return (
@@ -283,7 +388,7 @@ export default function ChatPage() {
               className="v-btn-primary flex-1 justify-center py-2 text-[13px]"
             >
               <Plus size={15} />
-              <span>New Chat</span>
+              <span>{t("chat.new")}</span>
             </button>
             <button
               type="button"
@@ -295,32 +400,28 @@ export default function ChatPage() {
           </div>
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
-            <div className="px-2 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
-              Saved Conversations
-            </div>
+            <div className="px-2 py-1 text-[11px] font-semibold text-[var(--text-muted)]">{t("chat.saved")} </div>
             {threads.length === 0 ? (
-              <div className="px-2 py-4 text-[12.5px] text-[var(--text-muted)]">
-                Your chats are saved automatically with full follow-up memory.
-              </div>
+              <div className="px-2 py-4 text-[12.5px] text-[var(--text-muted)]">{t("chat.savedHint")} </div>
             ) : (
-              threads.map((t) => (
+              threads.map((thread) => (
                 <div
-                  key={t.id}
-                  onClick={() => selectThread(t.id)}
+                  key={thread.id}
+                  onClick={() => selectThread(thread.id)}
                   className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer text-[13px] transition-colors ${
-                    activeConvId === t.id
+                    activeConvId === thread.id
                       ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
                       : "text-[var(--text-secondary)] hover:bg-[var(--bg-card)]"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <MessageSquare size={14} className="shrink-0" />
-                    <span className="truncate">{t.title}</span>
+                    <span className="truncate">{thread.title}</span>
                   </div>
                   <button
                     type="button"
-                    onClick={(e) => deleteThread(t.id, e)}
-                    aria-label="Delete conversation"
+                    onClick={(e) => deleteThread(thread.id, e)}
+                    aria-label={t("chat.delete")}
                     className="opacity-0 group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-[var(--status-critical)]"
                   >
                     <Trash2 size={13} />
@@ -342,25 +443,26 @@ export default function ChatPage() {
                 className="md:hidden v-btn-secondary py-1.5 px-2.5 text-[12px]"
               >
                 <History size={14} />
-                <span>History</span>
+                <span>{t("chat.history")}</span>
               </button>
               <div>
-                <h1 className="font-editorial text-[19px] font-semibold leading-tight">Ask Verdant</h1>
-                <p className="text-[11.5px] text-[var(--text-muted)]">
-                  Live farm memory · Follow-ups · Leaf disease ML scan
-                </p>
+                <h1 className="font-editorial text-[19px] font-semibold leading-tight">{t("nav.chat")}</h1>
+                <p className="text-[11.5px] text-[var(--text-muted)]">{t("chat.subtitle")} </p>
               </div>
             </div>
 
+            {fieldError && <p role="status">{t("common.fieldError")}</p>}
             {fields.length > 0 && (
               <select
                 value={selectedFieldId ?? ""}
-                onChange={(e) => setSelectedFieldId(Number(e.target.value))}
+                onChange={(e) => setSelectedFieldId(e.target.value ? Number(e.target.value) : null)}
+                aria-label={t("chat.scope")}
                 className="v-input w-auto max-w-[200px] py-1.5 px-2.5 text-[12.5px]"
               >
+                <option value="">{t("chat.farm")}</option>
                 {fields.map((f) => (
                   <option key={f.id} value={f.id}>
-                    Context: {f.field_name}
+                    {f.field_name}
                   </option>
                 ))}
               </select>
@@ -374,14 +476,10 @@ export default function ChatPage() {
                 <div className="space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
                     <Sparkles size={14} />
-                    <span>Perplexity-style Farm Intelligence</span>
+                    <span>{t("chat.intro")}</span>
                   </div>
-                  <h2 className="font-editorial text-[24px] font-semibold text-[var(--text-primary)]">
-                    Ask anything about any field, or upload a leaf photo
-                  </h2>
-                  <p className="text-[13.5px] text-[var(--text-secondary)]">
-                    Every answer fetches your live moisture, 128h rain, soil pH, crop growth stage, and ML models, and remembers your conversation for follow-ups.
-                  </p>
+                  <h2 className="font-editorial text-[24px] font-semibold text-[var(--text-primary)]">{t("chat.ask")} </h2>
+                  <p className="text-[13.5px] text-[var(--text-secondary)]">{t("chat.context")} </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -430,13 +528,21 @@ export default function ChatPage() {
                   }`}
                 >
                   {m.vision?.imagePreview && (
+                    // User-selected object URLs stay in the browser.
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={m.vision.imagePreview}
-                      alt="Uploaded crop leaf"
+                      alt={t("chat.leaf")}
                       className="w-48 h-36 object-cover rounded-lg mb-2 border border-white/20"
                     />
                   )}
-                  <div>{m.content}</div>
+                  {m.evidenceFallback && <p className="mb-2 text-sm">{t("chat.evidenceFallback")}</p>}
+                  <div lang={m.replyLanguage}>{m.content}</div>
+                  {m.replyLanguage && (
+                    <div className="mt-2">
+                      <SpeakButton source={{ kind: "text", text: m.content.slice(0, 2500) }} language={m.replyLanguage} />
+                    </div>
+                  )}
 
                   {m.vision && m.vision.diagnosis_label && (
                     <div className="mt-3 p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] space-y-2 text-[13px]">
@@ -450,7 +556,7 @@ export default function ChatPage() {
                           {m.vision.diagnosis_label}
                         </span>
                         <span className="mono text-[11.5px] text-[var(--text-muted)]">
-                          {Math.round(m.vision.confidence * 100)}% conf · {m.vision.provider}
+                          {m.vision.confidence == null ? "" : `${Math.round(m.vision.confidence * 100)}% model score · `}{m.vision.provider}
                         </span>
                       </div>
                       {m.vision.recommendations?.length > 0 && (
@@ -484,11 +590,21 @@ export default function ChatPage() {
 
             {(sending || uploadingImage) && (
               <div className="text-[13px] text-[var(--text-muted)]">
-                {uploadingImage ? "Running 22-class EfficientNet-B0 pathology scan..." : "Fetching live field & ML data..."}
+                {uploadingImage ? t("chat.scanning") : t("chat.fetching")}
               </div>
             )}
           </div>
 
+          {voiceError && (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+              <p role="status">{t(voiceError)}</p>
+              {voiceError !== "voice.browserUnavailable" && (
+                <button type="button" className="v-btn-secondary min-h-11" disabled={voiceBusy} onClick={browserDictation}>
+                  {t("voice.browserDictation")}
+                </button>
+              )}
+            </div>
+          )}
           {/* Composer */}
           <form
             onSubmit={(e) => {
@@ -507,15 +623,18 @@ export default function ChatPage() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Upload leaf photo for ML disease detection"
+              title={t("chat.upload")}
               className="v-btn-secondary p-2.5 shrink-0"
             >
               <ImagePlus size={18} />
             </button>
             <button
               type="button"
-              onClick={startVoiceDictation}
-              title="Voice input"
+              onClick={toggleVoiceDictation}
+              disabled={voiceBusy && !listening}
+              aria-pressed={listening}
+              aria-label={t(listening ? "voice.stop" : "voice.record")}
+              title={t(listening ? "voice.stop" : "voice.record")}
               className={`v-btn-secondary p-2.5 shrink-0 ${listening ? "border-[var(--status-critical)] text-[var(--status-critical)]" : ""}`}
             >
               <Mic size={18} />
@@ -524,8 +643,8 @@ export default function ChatPage() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask follow-ups about any field, pH, rain, or next crop..."
-              className="v-input flex-1 py-2.5 text-[14px]"
+              placeholder={t("chat.placeholder.detail")}
+              className="v-input min-w-0 flex-1 py-2.5 text-[14px]"
             />
             <button
               type="submit"
@@ -533,7 +652,7 @@ export default function ChatPage() {
               className="v-btn-primary py-2.5 px-4 shrink-0"
             >
               <Send size={16} />
-              <span className="hidden sm:inline">Send</span>
+              <span className="hidden sm:inline">{t("chat.send")}</span>
             </button>
           </form>
         </div>

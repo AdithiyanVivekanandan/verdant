@@ -2,6 +2,8 @@
 
 import React, { useState } from "react"
 import Link from "next/link"
+import { useI18n } from "@/lib/i18n"
+import { SpeakButton } from "@/components/SpeakButton"
 import {
   ChevronDown,
   ChevronUp,
@@ -12,20 +14,19 @@ import {
   AlertTriangle,
   CheckCircle2,
   ArrowRight,
-  Volume2,
-  Square,
 } from "lucide-react"
 
 export interface BriefFieldCard {
   field_id: number
   field_name: string
   crop_type: string
+  area_acres: number
   growth_stage?: string
   growth_stage_info?: {
     current_stage: string
-    days_since_sowing: number
-    total_cycle_days: number
-    progress_pct: number
+    days_since_sowing: number | null
+    total_cycle_days: number | null
+    progress_pct: number | null
     auto_tracked: boolean
   }
   status_code: string
@@ -33,16 +34,16 @@ export interface BriefFieldCard {
   current_moisture_pct: number | null
   threshold_low: number
   threshold_high: number
-  recommended_litres: number
-  recommended_mm: number
+  recommended_litres: number | null
+  recommended_mm: number | null
   requires_attention: boolean
   soil_ph?: number | null
   soil_ph_status?: string | null
-  rain_128h_mm?: number
+  rain_128h_mm?: number | null
   latest_rain_prob?: number
   latest_disease?: {
     label: string
-    confidence: number
+    confidence: number | null
     severity?: string
   } | null
   brief_lines?: string[]
@@ -57,8 +58,8 @@ export function SmartDailyBrief({
   generatedAt?: string
   fields: BriefFieldCard[]
 }) {
+  const { lang, t } = useI18n()
   const [expanded, setExpanded] = useState(false)
-  const [speaking, setSpeaking] = useState(false)
 
   if (!fields || fields.length === 0) {
     return null
@@ -67,22 +68,8 @@ export function SmartDailyBrief({
   const primary = fields[0]
   const rest = fields.slice(1)
 
-  function toggleSpeak() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return
-    if (speaking) {
-      window.speechSynthesis.cancel()
-      setSpeaking(false)
-      return
-    }
-    const lines = [headline, `${primary.field_name}, ${primary.crop_type}.`, ...(primary.brief_lines || [])]
-    const utter = new SpeechSynthesisUtterance(lines.join(" "))
-    utter.lang = "en-IN"
-    utter.rate = 0.96
-    utter.onend = () => setSpeaking(false)
-    utter.onerror = () => setSpeaking(false)
-    setSpeaking(true)
-    window.speechSynthesis.speak(utter)
-  }
+  const briefText = [`${primary.field_name}, ${primary.crop_type}.`, ...(primary.brief_lines || [])]
+    .join(" ").slice(0, 2000)
 
   function renderFieldBriefCard(f: BriefFieldCard, isPrimary: boolean) {
     const hasDisease = f.latest_disease && !f.latest_disease.label.toLowerCase().includes("healthy")
@@ -97,29 +84,29 @@ export function SmartDailyBrief({
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {f.requires_attention ? (
               <AlertTriangle size={16} className="text-[var(--status-warning)] shrink-0" />
             ) : (
               <CheckCircle2 size={16} className="text-[var(--status-healthy)] shrink-0" />
             )}
-            <span className="font-semibold text-[15px] text-[var(--text-primary)] truncate">
+            <span className="font-semibold text-[15px] text-[var(--text-primary)] break-words">
               {f.field_name}
             </span>
             <span className="text-[12px] px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] font-medium">
-              {f.crop_type}
+              {t(`crop.${f.crop_type.toLowerCase()}`, f.crop_type)}
             </span>
             {isPrimary && (
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]">
-                Top Priority
+                {t("brief.priority")}
               </span>
             )}
           </div>
           <Link
             href={`/fields/${f.field_id}`}
-            className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--accent)] hover:underline shrink-0"
+            className="inline-flex min-h-11 items-center gap-1 text-[12.5px] font-semibold text-[var(--accent)] hover:underline shrink-0"
           >
-            <span>Open Field</span>
+            <span>{t("home.openField")}</span>
             <ArrowRight size={13} />
           </Link>
         </div>
@@ -161,31 +148,23 @@ export function SmartDailyBrief({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">Smart Daily Brief</h2>
+            <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">{t("brief.title")}</h2>
             <span className="text-[11px] mono px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-medium">
-              Live
+              {t("brief.live")}
             </span>
           </div>
           <p className="text-[13.5px] text-[var(--text-secondary)]">{headline}</p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleSpeak}
-            className="v-btn-ghost text-[12.5px] py-1.5 px-2.5"
-            title="Listen to daily brief"
-          >
-            {speaking ? <Square size={14} /> : <Volume2 size={14} />}
-            <span>{speaking ? "Stop" : "Listen"}</span>
-          </button>
+        <div className="flex flex-wrap items-start gap-2">
+          <SpeakButton key={`${lang}-${generatedAt}`} source={{ kind: "text", text: briefText, source_language: "en" }} />
           {rest.length > 0 && (
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
               className="v-btn-secondary text-[12.5px] py-1.5 px-3"
             >
-              <span>{expanded ? "Show top field only" : `Expand all fields (${fields.length})`}</span>
+              <span>{expanded ? t("brief.collapse") : `${t("brief.expand")} (${fields.length})`}</span>
               {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </button>
           )}
@@ -204,7 +183,7 @@ export function SmartDailyBrief({
 
       {generatedAt && (
         <div className="text-[11px] mono text-[var(--text-muted)]">
-          Updated {new Date(generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Aggregating moisture, growth stage, irrigation, 128h rain, soil pH & pathology scans
+          {t("reports.updated")} {new Date(generatedAt).toLocaleTimeString(`${lang}-IN`, { hour: "2-digit", minute: "2-digit" })}
         </div>
       )}
     </section>

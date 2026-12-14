@@ -1,42 +1,85 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useState } from "react"
 import type * as echarts from "echarts"
 import { AppShell } from "@/components/AppShell"
 import { EChartBox } from "@/components/EChartBox"
 import { RainMoistureChart, HistoryReadingPoint, HistoryWeatherPoint } from "@/components/RainMoistureChart"
+import { PageHeader } from "@/components/ui/PageHeader"
+import { MetricCard } from "@/components/ui/MetricCard"
+import { CardSkeleton } from "@/components/ui/Skeleton"
+import { ErrorState } from "@/components/ui/ErrorState"
+import { useI18n } from "@/lib/i18n"
 import { api } from "@/lib/api"
-import { CloudRain, Droplets, Thermometer, Wind } from "lucide-react"
+import type { FieldOption } from "@/lib/farmData"
+import { Cloud, CloudRain, Droplets, Sun, Thermometer, Wind } from "lucide-react"
+
+function weatherIcon(conditions?: string) {
+  if (!conditions) return null
+  const c = conditions.toLowerCase()
+  if (c.includes("rain") || c.includes("shower") || c.includes("storm")) {
+    return <CloudRain size={18} className="text-[#0284C7]" />
+  }
+  if (c.includes("cloud") || c.includes("mist") || c.includes("overcast")) {
+    return <Cloud size={18} className="text-[var(--text-secondary)]" />
+  }
+  return <Sun size={18} className="text-[#D97706]" />
+}
 
 export default function WeatherPage() {
-  const [fields, setFields] = useState<any[]>([])
+  const { t } = useI18n()
+  const [fields, setFields] = useState<FieldOption[]>([])
   const [selectedId, setSelectedId] = useState("")
+  const [hours, setHours] = useState(120)
+  const [refresh, setRefresh] = useState(0)
+  const [weatherError, setWeatherError] = useState("")
   const [current, setCurrent] = useState<any>(null)
   const [forecast, setForecast] = useState<any>(null)
-  const [history, setHistory] = useState<{ readings: HistoryReadingPoint[]; weather: HistoryWeatherPoint[] } | null>(null)
+  const [history, setHistory] = useState<{ readings: HistoryReadingPoint[]; weather: HistoryWeatherPoint[]; rainfall_total_mm: number | null; weather_counts: { rainy: number; humid: number; dry: number } } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
 
-  useEffect(() => {
-    api
-      .get<any[]>("/api/v1/fields/")
-      .then((f) => {
-        setFields(f)
-        if (f[0]) setSelectedId(String(f[0].id))
-      })
-      .catch(() => {})
+  const loadFields = useCallback(async () => {
+    setError("")
+    try {
+      const f = await api.get<FieldOption[]>("/api/v1/fields/")
+      setFields(f)
+      setSelectedId((previous) => f.some((field) => String(field.id) === previous) ? previous : f[0] ? String(f[0].id) : "")
+      if (!f.length) setLoading(false)
+    } catch (err: any) {
+      setError(err?.message || "Failed to load fields for weather.")
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
+    loadFields()
+  }, [loadFields])
+
+  useEffect(() => {
     if (!selectedId) return
-    Promise.all([
-      api.get(`/api/v1/weather/current/${selectedId}`).catch(() => null),
-      api.get(`/api/v1/weather/forecast/${selectedId}`).catch(() => null),
-      api.get(`/api/v1/weather/history/${selectedId}?hours=120`).catch(() => null),
-    ]).then(([c, f, h]: any) => {
-      setCurrent(c)
-      setForecast(f)
-      setHistory(h)
+    let active = true
+    setLoading(true)
+    setWeatherError("")
+    setCurrent(null)
+    setForecast(null)
+    setHistory(null)
+    Promise.allSettled([
+      api.get(`/api/v1/weather/current/${selectedId}`),
+      api.get(`/api/v1/weather/forecast/${selectedId}`),
+      api.get<NonNullable<typeof history>>(`/api/v1/weather/history/${selectedId}?hours=${hours}`),
+    ]).then(([conditions, outlook, records]) => {
+      if (!active) return
+      if (conditions.status === "fulfilled") setCurrent(conditions.value)
+      if (outlook.status === "fulfilled") setForecast(outlook.value)
+      if (records.status === "fulfilled") setHistory(records.value)
+      const failures = [[conditions, "Current conditions"], [outlook, "Forecast"], [records, "History"]] as const
+      const failed = failures.filter(([result]) => result.status === "rejected").map(([, label]) => label)
+      if (failed.length) setWeatherError(`${failed.join(", ")} could not be loaded.`)
+      setLoading(false)
     })
-  }, [selectedId])
+    return () => { active = false }
+  }, [selectedId, hours, refresh])
 
   const forecastChartOption = useMemo<echarts.EChartsCoreOption>(() => {
     const days = forecast?.forecast || []
@@ -71,7 +114,7 @@ export default function WeatherPage() {
           type: "bar",
           yAxisIndex: 0,
           barMaxWidth: 28,
-          data: days.map((d: any) => d.rainfall_probability ?? 0),
+          data: days.map((d: any) => d.rainfall_probability ?? null),
           itemStyle: {
             borderRadius: [6, 6, 0, 0],
             color: (params: any) => (params.value >= 50 ? "#0EA5E9" : "#7DD3FC"),
@@ -82,7 +125,7 @@ export default function WeatherPage() {
           type: "line",
           yAxisIndex: 1,
           smooth: true,
-          data: days.map((d: any) => d.temperature ?? 0),
+          data: days.map((d: any) => d.temperature ?? null),
           lineStyle: { width: 2.5, color: "#B45309" },
           itemStyle: { color: "#B45309" },
         },
@@ -91,10 +134,10 @@ export default function WeatherPage() {
   }, [forecast])
 
   const rainBreakdownOption = useMemo<echarts.EChartsCoreOption>(() => {
-    const pts = history?.weather || []
-    const rainy = pts.filter((p) => (p.rainfall_mm || 0) > 0.2).length
-    const humid = pts.filter((p) => (p.rainfall_mm || 0) <= 0.2 && p.humidity >= 75).length
-    const dry = Math.max(0, pts.length - rainy - humid)
+    const counts = history?.weather_counts
+    const rainy = counts?.rainy ?? 0
+    const humid = counts?.humid ?? 0
+    const dry = counts?.dry ?? 0
     return {
       tooltip: { trigger: "item", formatter: "{b}: {c} slots ({d}%)" },
       legend: { bottom: 0, textStyle: { color: "#707873", fontSize: 11.5 } },
@@ -115,118 +158,127 @@ export default function WeatherPage() {
     }
   }, [history])
 
+
+
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-editorial text-[26px] font-semibold">Weather & Rainfall</h1>
-            <p className="text-[13.5px] text-[var(--text-secondary)]">
-              128-hour weather telemetry, bright rainfall range highlights, and 5-day forecast
-            </p>
-          </div>
-          {fields.length > 0 && (
-            <select
-              className="v-input w-full sm:w-64"
-              value={selectedId}
-              onChange={(e) => setSelectedId(e.target.value)}
-            >
-              {fields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.field_name} ({f.crop_type})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        <PageHeader
+          title={t("weather.title")}
+          subtitle={t("weather.subtitle")}
+          actions={
+            fields.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+              <select aria-label={t("forecast.field")}
+                className="v-input w-full sm:w-64 min-h-[44px] truncate"
+                value={selectedId}
+                onChange={(e) => setSelectedId(e.target.value)}
+              >
+                {fields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.field_name} ({f.crop_type})
+                  </option>
+                ))}
+              </select>
+              <select aria-label={t("forecast.range")} className="v-input w-auto" value={hours}
+                onChange={(event) => setHours(Number(event.target.value))}>
+                <option value={24}>{t("home.day")}</option>
+                <option value={120}>{t("home.fiveDays")}</option>
+                <option value={336}>{t("home.fortnight")}</option>
+              </select>
+              <button type="button" className="v-btn-secondary" onClick={() => setRefresh((value) => value + 1)}>{t("nav.refresh")}</button>
+              </div>
+            )
+          }
+        />
 
-        {/* Current Conditions */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="v-card p-4">
-            <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-              <Thermometer size={14} /> Temperature
-            </div>
-            <div className="text-[24px] font-semibold mono mt-1">
-              {current?.available ? `${current.temperature}°C` : "—"}
-            </div>
-            <div className="text-[12px] text-[var(--text-secondary)]">{current?.conditions || "Cached"}</div>
-          </div>
-          <div className="v-card p-4">
-            <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-              <Droplets size={14} /> Humidity
-            </div>
-            <div className="text-[24px] font-semibold mono mt-1">
-              {current?.available ? `${current.humidity}%` : "—"}
-            </div>
-            <div className="text-[12px] text-[var(--text-secondary)]">Relative air humidity</div>
-          </div>
-          <div className="v-card p-4">
-            <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-              <CloudRain size={14} className="text-[#0284C7]" /> 5-Day Rainfall
-            </div>
-            <div className="text-[24px] font-semibold mono mt-1 text-[#0284C7]">
-              {(history?.weather || []).reduce((s, w) => s + Number(w.rainfall_mm || 0), 0).toFixed(1)} mm
-            </div>
-            <div className="text-[12px] text-[var(--text-secondary)]">Past 120 hours</div>
-          </div>
-          <div className="v-card p-4">
-            <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-              <Wind size={14} /> Wind Speed
-            </div>
-            <div className="text-[24px] font-semibold mono mt-1">
-              {current?.available ? `${current.wind_speed} m/s` : "—"}
-            </div>
-            <div className="text-[12px] text-[var(--text-secondary)]">Surface breeze</div>
-          </div>
-        </div>
+        {error && <ErrorState message={error} onRetry={loadFields} />}
 
-        {/* 128h Moisture & Bright Rain Chart */}
-        {history && (history.readings.length > 0 || history.weather.length > 0) && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="v-card p-5 lg:col-span-2 space-y-2">
-              <h2 className="text-[16px] font-semibold">5-Day Rainfall & Soil Moisture</h2>
-              <p className="text-[12.5px] text-[var(--text-muted)]">
-                Blue bars & bands highlight rain events
-              </p>
-              <RainMoistureChart readings={history.readings} weather={history.weather} height={280} />
+        {weatherError && <ErrorState message={weatherError} onRetry={() => setRefresh((value) => value + 1)} />}
+        {!loading && !error && !fields.length && <p>{t("forecast.none")}</p>}
+        {loading ? (
+          <CardSkeleton lines={4} />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <MetricCard
+                label={t("forecast.temp")}
+                value={current?.available ? `${current.temperature}°C` : "—"}
+                sublabel={current?.recorded_at ? `${current.cached ? t("forecast.cached") : ""}${new Date(current.recorded_at).toLocaleString()}` : t("common.unavailable")}
+                icon={<Thermometer size={15} />}
+              />
+              <MetricCard
+                label={t("weather.humidity")}
+                value={current?.available ? `${current.humidity}%` : "—"}
+                sublabel="Relative air humidity"
+                icon={<Droplets size={15} />}
+              />
+              <MetricCard
+                label={t("forecast.recordedRain")}
+                value={history?.rainfall_total_mm == null ? "—" : `${history.rainfall_total_mm} mm`}
+                sublabel={`Past ${hours} hours`}
+                icon={<CloudRain size={15} />}
+                tone="info"
+              />
+              <MetricCard
+                label={t("weather.wind")}
+                value={current?.available ? `${current.wind_speed} m/s` : "—"}
+                sublabel="Surface breeze"
+                icon={<Wind size={15} />}
+              />
             </div>
-            <div className="v-card p-5 space-y-2">
-              <h2 className="text-[16px] font-semibold">5-Day Weather Mix</h2>
-              <p className="text-[12.5px] text-[var(--text-muted)]">Rainy vs clear intervals</p>
-              <EChartBox option={rainBreakdownOption} height={260} />
-            </div>
-          </div>
-        )}
 
-        {/* 5-Day Forecast EChart + Cards */}
-        {forecast?.forecast?.length > 0 && (
-          <div className="v-card p-5 space-y-4">
-            <div>
-              <h2 className="text-[16px] font-semibold">5-Day Forecast & Rain Probability</h2>
-              <p className="text-[12.5px] text-[var(--text-muted)]">
-                Source: {forecast.source}
-              </p>
-            </div>
-            <EChartBox option={forecastChartOption} height={240} />
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
-              {forecast.forecast.map((d: any) => (
-                <div
-                  key={d.date}
-                  className={`p-3 rounded-xl border text-[13px] space-y-1 ${
-                    (d.rainfall_probability || 0) >= 50
-                      ? "bg-[#EDF5FA] border-[#0284C7]/30"
-                      : "bg-[var(--bg-raised)] border-[var(--border-hairline)]"
-                  }`}
-                >
-                  <div className="font-semibold mono text-[12px]">{d.date}</div>
-                  <div className="text-[16px] font-semibold mono">{d.temperature}°C</div>
-                  <div className="text-[12px] text-[var(--text-secondary)]">
-                    {d.conditions} · <span className="font-semibold text-[#0284C7]">{d.rainfall_probability}% rain</span>
-                  </div>
+            {history && (history.readings.length > 0 || history.weather.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="v-card p-5 lg:col-span-2 space-y-2">
+                  <h2 className="text-[16px] font-semibold">{t("forecast.history")}</h2>
+                  <p className="text-[12.5px] text-[var(--text-muted)]">{t("forecast.byHour")} </p>
+                  <RainMoistureChart readings={history.readings} weather={history.weather} height={280} />
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="v-card p-5 space-y-2">
+                  <h2 className="text-[16px] font-semibold">{t("forecast.mix")}</h2>
+                  <p className="text-[12.5px] text-[var(--text-muted)]">{t("forecast.rainSamples")}</p>
+                  <EChartBox option={rainBreakdownOption} height={260} description={t("forecast.mix")} />
+                </div>
+              </div>
+            )}
+
+            {history && !history.readings.length && !history.weather.length && <p>{t("forecast.noHistory")}</p>}
+            {forecast && !forecast.available && <p>{t("forecast.noCurrent")}{forecast.freshness === "stale" ? " (last snapshot is stale)." : "."}</p>}
+            {forecast?.forecast?.length > 0 && (
+              <div className="v-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-[16px] font-semibold">{t("weather.forecast")}</h2>
+                  <p className="text-[12.5px] text-[var(--text-muted)]">{forecast.source} · {forecast.freshness} · {new Date(forecast.fetched_at).toLocaleString()}</p>
+                </div>
+                <EChartBox option={forecastChartOption} height={240} description={t("weather.forecast")} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+                  {forecast.forecast.map((d: any) => (
+                    <div
+                      key={d.date}
+                      className={`p-3.5 rounded-xl border text-[13px] space-y-1.5 ${
+                        (d.rainfall_probability || 0) >= 50
+                          ? "bg-[#EDF5FA] dark:bg-[#0EA5E9]/10 border-[#0284C7]/30"
+                          : "bg-[var(--bg-raised)] border-[var(--border-hairline)]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold mono text-[12px]">{d.date}</span>
+                        {weatherIcon(d.conditions)}
+                      </div>
+                      <div className="text-[18px] font-semibold mono">{d.temperature == null ? "—" : `${d.temperature}°C`}</div>
+                      <div className="text-[12px] text-[var(--text-secondary)]">
+                        {d.conditions} ·{" "}
+                        <span className="font-semibold text-[#0284C7]">
+                          {d.rainfall_probability == null ? t("forecast.noChance") : `${d.rainfall_probability}% ${t("weather.rainChance")}`}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </AppShell>

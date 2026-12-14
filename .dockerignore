@@ -18,3 +18,9 @@ tests
 docs
 *.log
 *.md
+.env
+.env.*
+**/.env
+**/.env.*
+
+**/*.tsbuildinfo

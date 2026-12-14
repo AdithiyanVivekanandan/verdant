@@ -1,99 +1,68 @@
-// Verdant Offline-First Service Worker (Phase 6B PWA)
-const CACHE_NAME = 'verdant-shell-v2';
-const PRECACHE_URLS = [
-	'/',
-	'/fields',
-	'/guidance',
-	'/weather',
-	'/readings',
-	'/reports',
-	'/chat',
-	'/offline',
+// Only public, account-independent files belong in Cache Storage.
+const CACHE_PREFIX = 'verdant-shell-';
+const CACHE_NAME = CACHE_PREFIX + 'v5';
+const OFFLINE_URL = '/offline.html';
+const PUBLIC_ASSETS = [
+	OFFLINE_URL,
 	'/manifest.webmanifest',
 	'/favicon.svg',
+	'/apple-touch-icon.png',
 	'/icon-192.png',
-	'/icon-512.png'
+	'/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(
-		caches
-			.open(CACHE_NAME)
-			.then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
-			.then(() => self.skipWaiting())
-	);
+	event.waitUntil((async () => {
+		const cache = await caches.open(CACHE_NAME);
+		await cache.addAll(PUBLIC_ASSETS.map((url) => new Request(url, {
+			credentials: 'omit', cache: 'reload', redirect: 'error',
+		})));
+		await self.skipWaiting();
+	})());
 });
 
 self.addEventListener('activate', (event) => {
-	event.waitUntil(
-		caches
-			.keys()
-			.then((keys) =>
-				Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-			)
-			.then(() => self.clients.claim())
-	);
+	event.waitUntil((async () => {
+		const names = await caches.keys();
+		await Promise.all(names.filter((name) =>
+			name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME
+		).map((name) => caches.delete(name)));
+		await self.clients.claim();
+	})());
 });
 
 self.addEventListener('fetch', (event) => {
-	const req = event.request;
-	if (req.method !== 'GET') return;
+	const request = event.request;
+	if (request.method !== 'GET' || request.headers.has('authorization') ||
+		request.headers.has('rsc') || request.headers.has('range')) return;
 
-	const url = new URL(req.url);
-	if (url.origin !== self.location.origin) return;
+	const url = new URL(request.url);
+	if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-	// Never cache auth or vision photo payloads in SW HTTP cache
-	if (url.pathname.startsWith('/api/v1/auth') || url.pathname.startsWith('/api/v1/vision')) {
+	if (request.mode === 'navigate') {
+		event.respondWith(fetch(request).catch(async () => {
+			const cache = await caches.open(CACHE_NAME);
+			return await cache.match(OFFLINE_URL) || Response.error();
+		}));
 		return;
 	}
 
-	// API GETs: Network-first with cached fallback for rural offline resilience
-	if (url.pathname.startsWith('/api/')) {
-		event.respondWith(
-			fetch(req)
-				.then((res) => {
-					if (res.ok) {
-						const copy = res.clone();
-						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-					}
-					return res;
-				})
-				.catch(() => caches.match(req))
-		);
-		return;
-	}
-
-	// Page navigations: Network-first, fallback to cached route or /offline shell
-	if (req.mode === 'navigate') {
-		event.respondWith(
-			fetch(req)
-				.then((res) => {
-					if (res.ok) {
-						const copy = res.clone();
-						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-					}
-					return res;
-				})
-				.catch(async () => (await caches.match(req)) || (await caches.match('/offline')) || (await caches.match('/')))
-		);
-		return;
-	}
-
-	// Static JS/CSS/WASM/Icons: Stale-While-Revalidate
-	event.respondWith(
-		caches.match(req).then((cached) => {
-			const net = fetch(req)
-				.then((res) => {
-					if (res.ok) {
-						const copy = res.clone();
-						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-					}
-					return res;
-				})
-				.catch(() => cached);
-			return cached || net;
-		})
-	);
+	const isPublic = PUBLIC_ASSETS.includes(url.pathname);
+	const isBuildAsset = url.pathname.startsWith('/_next/static/');
+	if (url.search || (!isPublic && !isBuildAsset)) return;
+	event.respondWith((async () => {
+		const cache = await caches.open(CACHE_NAME);
+		const cached = await cache.match(request);
+		if (cached) return cached;
+		const response = await fetch(new Request(request, { credentials: 'omit' }));
+		const control = response.headers.get('cache-control') || '';
+		if (response.ok && !response.redirected && response.status === 200 &&
+			!/(?:private|no-store)/i.test(control) &&
+			(isPublic || /(?:^|,\s*)immutable(?:,|$)/i.test(control))) {
+			await cache.put(request, response.clone()).catch(() => {});
+		}
+		return response;
+	})());
 });
 
 // Verdant M3 Web Push Notification Handlers
@@ -107,13 +76,12 @@ self.addEventListener('push', (event) => {
 	const title = data.title || 'Verdant Field Alert';
 	const options = {
 		body: data.body || 'Tap to view alert details.',
-		icon: data.icon || '/icon-192.png',
+		icon: '/icon-192.png',
 		badge: '/icon-192.png',
 		tag: data.tag || 'verdant-alert',
 		data: data.data || { url: '/alerts' },
 		actions: [
-			{ action: 'open', title: 'Open Alert' },
-			{ action: 'ack', title: 'Acknowledge' }
+			{ action: 'open', title: 'Open Alert' }
 		]
 	};
 	event.waitUntil(self.registration.showNotification(title, options));
@@ -122,21 +90,21 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
 	event.notification.close();
 	const notifData = event.notification.data || {};
-	let targetUrl = notifData.url || '/alerts';
-	if (event.action === 'ack' && notifData.alert_id) {
-		targetUrl = `/alerts?id=${encodeURIComponent(notifData.alert_id)}&ack=1`;
+	const alertsUrl = new URL('/alerts', self.location.origin);
+	let targetUrl = alertsUrl;
+	try {
+		const url = new URL(notifData.url || '/alerts', self.location.origin);
+		if (url.origin === alertsUrl.origin && url.pathname === alertsUrl.pathname) targetUrl = url;
+	} catch {
+		// Malformed targets open the alert centre.
 	}
-	event.waitUntil(
-		clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-			for (const client of windowClients) {
-				if ('focus' in client) {
-					client.navigate(targetUrl);
-					return client.focus();
-				}
-			}
-			if (clients.openWindow) {
-				return clients.openWindow(targetUrl);
-			}
-		})
-	);
+	if (notifData.alert_id) targetUrl.searchParams.set('id', String(notifData.alert_id));
+
+	event.waitUntil((async () => {
+		for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+			const navigated = await client.navigate(targetUrl.href).catch(() => null);
+			if (navigated) return navigated.focus();
+		}
+		return self.clients.openWindow(targetUrl.href);
+	})());
 });

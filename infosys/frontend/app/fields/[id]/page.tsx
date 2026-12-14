@@ -3,10 +3,17 @@
 import React, { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
+import { CropCycleCard } from "@/components/CropCycleCard"
+import { useI18n } from "@/lib/i18n"
 import { AppShell } from "@/components/AppShell"
 import { MoistureRangeBar } from "@/components/MoistureRangeBar"
 import { RainMoistureChart, HistoryReadingPoint, HistoryWeatherPoint } from "@/components/RainMoistureChart"
 import { FieldAlertConfigCard } from "@/components/FieldAlertConfigCard"
+import { PageHeader } from "@/components/ui/PageHeader"
+import { CardSkeleton } from "@/components/ui/Skeleton"
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { EmptyState } from "@/components/ui/EmptyState"
+import { useToast } from "@/components/ui/Toast"
 import { api, getAuthToken } from "@/lib/api"
 import {
   Sprout,
@@ -22,9 +29,13 @@ import {
 } from "lucide-react"
 
 export default function FieldDetailPage() {
+  const { t } = useI18n()
   const params = useParams()
   const router = useRouter()
+  const toast = useToast()
   const id = String(params?.id || "")
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const [field, setField] = useState<any>(null)
   const [guidance, setGuidance] = useState<any>(null)
@@ -106,22 +117,6 @@ export default function FieldDetailPage() {
     setMotorStatusMsg("Pipe & motor specs updated.")
   }
 
-  async function sendMotorCmd(command: "START" | "AUTO_THROTTLE" | "STOP") {
-    const throttle = command === "AUTO_THROTTLE" ? hydraulics?.recommended_throttle_pct ?? 85 : 100
-    const runtime = command === "STOP" ? 0 : hydraulics?.runtime_minutes ?? 30
-    const res = await api.post<any>(`/api/v1/fields/${id}/motor-command`, {
-      command,
-      throttle_pct: throttle,
-      runtime_minutes: runtime,
-      target_depth_mm: Number(hydForm.target_depth_mm) || 4,
-    })
-    setMotorStatusMsg(
-      command === "STOP"
-        ? "Motor stopped."
-        : `Motor ${command} (${res.throttle_pct}%) · ${res.effective_flow_lpm} L/min for ${res.runtime_minutes} min (~${Math.round(res.estimated_litres).toLocaleString()} L).`
-    )
-  }
-
   async function saveSoilPh(e: React.FormEvent) {
     e.preventDefault()
     if (!phInput) return
@@ -181,8 +176,16 @@ export default function FieldDetailPage() {
   }
 
   async function handleDelete() {
-    await api.del(`/api/v1/fields/${id}`)
-    router.push("/fields")
+    setDeleting(true)
+    try {
+      await api.del(`/api/v1/fields/${id}`)
+      toast.success(t("field.deleted"))
+      router.push("/fields")
+    } catch (err: any) {
+      toast.error(err?.message || "Could not delete field.")
+      setDeleting(false)
+      setDeleteOpen(false)
+    }
   }
 
   const gs = nextCrop?.growth_stage
@@ -191,42 +194,50 @@ export default function FieldDetailPage() {
   return (
     <AppShell>
       {loading ? (
-        <div className="v-card p-6 text-[13.5px]">Loading field...</div>
+        <div className="space-y-4">
+          <CardSkeleton lines={2} />
+          <CardSkeleton lines={4} />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <CardSkeleton lines={4} />
+            <CardSkeleton lines={4} />
+          </div>
+        </div>
       ) : !field ? (
-        <div className="v-card p-6 text-[13.5px]">Field not found.</div>
+        <EmptyState
+          title={t("field.absent")}
+          description={t("field.absentHint")}
+          actionLabel="Back to Fields"
+          actionHref="/fields"
+        />
       ) : (
         <div className="space-y-5">
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 className="font-editorial text-[26px] font-semibold">{field.field_name}</h1>
-              <p className="text-[13.5px] text-[var(--text-secondary)]">
-                {field.crop_type} · {field.soil_type} · {gs?.current_stage || field.growth_stage} · {field.area_acres} acres
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link href={`/fields/${id}/edit`} className="v-btn-secondary py-2 px-3 text-[13px]">
-                Edit Field
-              </Link>
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="px-3 py-2 rounded-lg border border-[var(--status-danger-text)]/40 text-[var(--status-danger-text)] text-[13px] font-medium"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
+          <PageHeader
+            title={field.field_name}
+            subtitle={`${field.crop_type} · ${field.soil_type} · ${gs?.current_stage || field.growth_stage} · ${field.area_acres} acres`}
+            backHref="/fields"
+            backLabel="All Fields"
+            actions={
+              <>
+                <Link href="/readings" className="v-btn-secondary min-h-[40px] py-2 px-3 text-[13px]">{t("field.logReading")} </Link>
+                <Link href={`/fields/${id}/edit`} className="v-btn-secondary min-h-[40px] py-2 px-3 text-[13px]">{t("field.edit")} </Link>
+                <button
+                  type="button"
+                  onClick={() => setDeleteOpen(true)}
+                  className="min-h-[40px] px-3 py-2 rounded-lg border border-[var(--status-danger-text)]/40 text-[var(--status-danger-text)] text-[13px] font-medium hover:bg-[var(--status-danger-bg)]/40 transition-colors"
+                >{t("field.delete")} </button>
+              </>
+            }
+          />
 
           {/* 5-Day (120h) Moisture & Bright Rain Chart */}
           {history && (history.readings.length > 0 || history.weather.length > 0) && (
             <div className="v-card p-5 space-y-2">
-              <h2 className="text-[16px] font-semibold">5-Day Moisture & Rainfall (120h)</h2>
+              <h2 className="text-[16px] font-semibold">{t("field.history")}</h2>
               <RainMoistureChart
                 readings={history.readings}
                 weather={history.weather}
-                thresholdLow={guidance?.threshold_low ?? 28}
-                thresholdHigh={guidance?.threshold_high ?? 46}
+                thresholdLow={guidance?.threshold_low}
+                thresholdHigh={guidance?.threshold_high}
                 height={270}
               />
             </div>
@@ -239,12 +250,8 @@ export default function FieldDetailPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[15px] flex items-center gap-2">
-                    <Droplets size={17} className="text-[var(--accent)]" />
-                    Water & ML Optimizer
-                  </span>
-                  <button type="button" onClick={runMlSchedule} className="v-btn-primary py-1.5 px-3 text-[12px]">
-                    Optimize
-                  </button>
+                    <Droplets size={17} className="text-[var(--accent)]" />{t("field.optimizer")} </span>
+                  <button type="button" onClick={runMlSchedule} className="v-btn-primary py-1.5 px-3 text-[12px]">{t("field.optimize")} </button>
                 </div>
 
                 {guidance && (
@@ -261,11 +268,10 @@ export default function FieldDetailPage() {
                 {mlSchedule && (
                   <div className="p-3 rounded-xl bg-[var(--accent-soft)] text-[13px] space-y-0.5">
                     <div className="font-semibold capitalize text-[var(--accent)]">
-                      {mlSchedule.action} · {Math.round(mlSchedule.recommended_litres || 0).toLocaleString()} L (
-                      {mlSchedule.recommended_irrigation_mm} mm)
+                      {mlSchedule.recommended_litres == null ? t("field.noSchedule") : `${mlSchedule.action} · ${Math.round(mlSchedule.recommended_litres).toLocaleString()} L (${mlSchedule.recommended_irrigation_mm} mm)`}
                     </div>
                     <div className="text-[12px] text-[var(--text-secondary)]">
-                      Window: {mlSchedule.recommended_window} ({mlSchedule.model_name})
+                      {mlSchedule.recommended_window ? `Window ${mlSchedule.recommended_window} (${mlSchedule.model_name})` : mlSchedule.reason}
                     </div>
                   </div>
                 )}
@@ -273,9 +279,9 @@ export default function FieldDetailPage() {
 
               {prediction && (
                 <div className="pt-2 border-t border-[var(--border-hairline)] text-[13px] flex items-center justify-between">
-                  <span className="text-[var(--text-muted)]">24h ML Forecast</span>
+                  <span className="text-[var(--text-muted)]">{t("field.forecast")}</span>
                   <span className="mono font-semibold">
-                    {prediction.current_moisture}% → {prediction.predicted_moisture}%
+                    {prediction.predicted_moisture == null ? prediction.reason : `${prediction.current_moisture}% → ${prediction.predicted_moisture}%`}
                   </span>
                 </div>
               )}
@@ -285,26 +291,22 @@ export default function FieldDetailPage() {
             <div className="v-card p-5 flex flex-col justify-between space-y-3">
               <div className="space-y-3">
                 <div className="font-semibold text-[15px] flex items-center gap-2">
-                  <ImagePlus size={17} className="text-[var(--accent)]" />
-                  Leaf Disease Scan
-                </div>
+                  <ImagePlus size={17} className="text-[var(--accent)]" />{t("field.leafScan")} </div>
 
                 <div className="flex flex-col gap-2.5">
                   <label className="v-btn-primary cursor-pointer justify-center py-2.5">
                     <ImagePlus size={15} />
-                    <span>{uploadingPhoto ? "Scanning..." : "Upload Leaf Photo"}</span>
+                    <span>{uploadingPhoto ? "Scanning..." : t("field.leafUpload")}</span>
                     <input type="file" accept="image/*" onChange={handleLeafPhotoUpload} className="hidden" />
                   </label>
                   <form onSubmit={runVisionDiagnose} className="flex gap-2">
                     <input
                       className="v-input flex-1 py-2 text-[13px]"
-                      placeholder="Or type spots / yellow leaves..."
+                      placeholder={t("field.leafSymptoms")}
                       value={symptoms}
                       onChange={(e) => setSymptoms(e.target.value)}
                     />
-                    <button type="submit" className="v-btn-secondary py-2 px-3 text-[12.5px]">
-                      Check
-                    </button>
+                    <button type="submit" className="v-btn-secondary py-2 px-3 text-[12.5px]">{t("field.check")} </button>
                   </form>
                 </div>
               </div>
@@ -321,7 +323,7 @@ export default function FieldDetailPage() {
                       {diagResult.diagnosis_label}
                     </span>
                     <span className="mono text-[11.5px] text-[var(--text-muted)]">
-                      {Math.round((diagResult.confidence || 0) * 100)}%
+                      {diagResult.confidence != null ? `${Math.round(diagResult.confidence * 100)}%` : t("field.advice")}
                     </span>
                   </div>
                   {diagResult.recommendations?.[0] && (
@@ -329,9 +331,7 @@ export default function FieldDetailPage() {
                   )}
                 </div>
               ) : (
-                <div className="text-[12px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-hairline)]">
-                  Uses trained 22-class EfficientNet-B0 pathology model.
-                </div>
+                <div className="text-[12px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-hairline)]">{t("field.leafModel")} </div>
               )}
             </div>
           </div>
@@ -340,32 +340,28 @@ export default function FieldDetailPage() {
           <div className="v-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-semibold text-[16px] flex items-center gap-2">
-                <Gauge size={18} className="text-[var(--accent)]" />
-                Pipe, Pump & Far-Edge Water Control
-              </div>
+                <Gauge size={18} className="text-[var(--accent)]" />{t("field.pump")} </div>
               {hydraulics && (
-                <span className="mono text-[12px] px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] font-semibold">
-                  Throttle {hydraulics.recommended_throttle_pct}% · {hydraulics.effective_flow_lpm} L/min
-                </span>
+                <span className="mono text-[12px] px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] font-semibold">{t("field.flow")} {hydraulics.recommended_throttle_pct}% · {hydraulics.effective_flow_lpm} {t("field.flowUnit")} </span>
               )}
             </div>
 
             <form onSubmit={saveHydraulics} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
               <div>
-                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Method</label>
+                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">{t("field.method")}</label>
                 <select
                   value={hydForm.irrigation_method}
                   onChange={(e) => setHydForm((s) => ({ ...s, irrigation_method: e.target.value }))}
                   className="v-input py-2 text-[13px]"
                 >
-                  <option value="drip">Drip</option>
-                  <option value="sprinkler">Sprinkler</option>
-                  <option value="furrow">Furrow</option>
-                  <option value="flood">Flood</option>
+                  <option value="drip">{t("field.drip")}</option>
+                  <option value="sprinkler">{t("field.sprinkler")}</option>
+                  <option value="furrow">{t("field.furrow")}</option>
+                  <option value="flood">{t("field.flood")}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Pipe Size (mm)</label>
+                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">{t("field.pipe")}</label>
                 <input
                   type="number"
                   min="15"
@@ -376,7 +372,7 @@ export default function FieldDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Far Edge (m)</label>
+                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">{t("field.edge")}</label>
                 <input
                   type="number"
                   min="5"
@@ -387,7 +383,7 @@ export default function FieldDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Motor (HP)</label>
+                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">{t("field.motor")}</label>
                 <input
                   type="number"
                   step="0.5"
@@ -399,7 +395,7 @@ export default function FieldDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Min Layer (mm)</label>
+                <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">{t("field.layer")}</label>
                 <input
                   type="number"
                   step="0.5"
@@ -410,63 +406,48 @@ export default function FieldDetailPage() {
                   className="v-input py-2 text-[13px]"
                 />
               </div>
-              <button type="submit" className="v-btn-secondary py-2 justify-center text-[13px]">
-                Calculate
-              </button>
+              <button type="submit" className="v-btn-secondary py-2 justify-center text-[13px]">{t("field.calculate")} </button>
             </form>
 
             {hydraulics && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
-                  <div className="text-[11px] text-[var(--text-muted)]">Water Needed (Gross)</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">{t("field.waterNeeded")}</div>
                   <div className="text-[17px] font-semibold mono mt-0.5">
                     {Math.round(hydraulics.gross_volume_litres).toLocaleString()} L
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
-                  <div className="text-[11px] text-[var(--text-muted)]">Motor Runtime</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">{t("field.motorTime")}</div>
                   <div className="text-[17px] font-semibold mono mt-0.5">{hydraulics.runtime_minutes} min</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
-                  <div className="text-[11px] text-[var(--text-muted)]">Far-Edge Reach</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">{t("field.edgeReach")}</div>
                   <div className="text-[17px] font-semibold mono mt-0.5 text-[var(--accent)]">
                     {hydraulics.far_edge_delivery_pct}% ({hydraulics.friction_loss_m}m loss)
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
-                  <div className="text-[11px] text-[var(--text-muted)]">Uniformity</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">{t("field.uniformity")}</div>
                   <div className="text-[17px] font-semibold mono mt-0.5">{hydraulics.distribution_uniformity_pct}%</div>
                 </div>
               </div>
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => sendMotorCmd("AUTO_THROTTLE")} className="v-btn-primary text-[12.5px] py-2 px-3.5">
-                <Play size={14} />
-                <span>Auto-Run Motor ({hydraulics?.recommended_throttle_pct ?? 85}%)</span>
-              </button>
-              <button type="button" onClick={() => sendMotorCmd("START")} className="v-btn-secondary text-[12.5px] py-2 px-3">
-                Start 100%
-              </button>
-              <button type="button" onClick={() => sendMotorCmd("STOP")} className="v-btn-ghost text-[12.5px] py-2 px-3 text-[var(--status-critical)]">
-                <Square size={13} />
-                <span>Stop</span>
-              </button>
+              <p className="text-[12.5px] text-[var(--text-muted)]">{t("field.controller")}</p>
               {motorStatusMsg && <span className="text-[12.5px] text-[var(--status-ok-text)]">{motorStatusMsg}</span>}
             </div>
           </div>
 
           {/* Growth Stage & Soil pH Row */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {gs && (
+            {gs?.auto_tracked && (
               <div className="v-card p-5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[15px] flex items-center gap-2">
-                    <Sprout size={17} className="text-[var(--status-healthy)]" />
-                    Growth Stage
-                  </span>
-                  <span className="mono text-[12px] text-[var(--text-muted)]">
-                    Day {gs.days_since_sowing}/{gs.total_cycle_days}
+                    <Sprout size={17} className="text-[var(--status-healthy)]" />{t("field.stage")} </span>
+                  <span className="mono text-[12px] text-[var(--text-muted)]">{t("field.day")} {gs.days_since_sowing}/{gs.total_cycle_days}
                   </span>
                 </div>
                 <div className="text-[17px] font-semibold">{gs.current_stage}</div>
@@ -476,8 +457,7 @@ export default function FieldDetailPage() {
                     style={{ width: `${Math.min(100, gs.progress_pct)}%` }}
                   />
                 </div>
-                <div className="text-[12px] text-[var(--text-muted)]">
-                  Next: {gs.next_stage} (~{gs.days_to_next_stage}d)
+                <div className="text-[12px] text-[var(--text-muted)]">{t("field.next")} {gs.next_stage} (~{gs.days_to_next_stage}d)
                 </div>
               </div>
             )}
@@ -485,9 +465,7 @@ export default function FieldDetailPage() {
             <div className="v-card p-5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-[15px] flex items-center gap-2">
-                  <FlaskConical size={17} className="text-[var(--accent)]" />
-                  Soil pH
-                </span>
+                  <FlaskConical size={17} className="text-[var(--accent)]" />{t("field.ph")} </span>
                 {phInfo && (
                   <span className="mono text-[13px] font-semibold px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)]">
                     pH {phInfo.ph}
@@ -502,14 +480,12 @@ export default function FieldDetailPage() {
                   step="0.1"
                   min="3.5"
                   max="9.5"
-                  placeholder="Update pH (e.g. 6.4)"
+                  placeholder={t("field.updatePh")}
                   value={phInput}
                   onChange={(e) => setPhInput(e.target.value)}
                   className="v-input flex-1 py-1.5 text-[13px]"
                 />
-                <button type="submit" className="v-btn-primary py-1.5 px-3 text-[12.5px]">
-                  Save
-                </button>
+                <button type="submit" className="v-btn-primary py-1.5 px-3 text-[12.5px]">{t("field.savePh")} </button>
               </form>
             </div>
           </div>
@@ -518,9 +494,7 @@ export default function FieldDetailPage() {
           {nextCrop?.recommendations?.length > 0 && (
             <div className="v-card p-5 space-y-3">
               <div className="font-semibold text-[15px] flex items-center gap-2">
-                <TrendingUp size={17} className="text-[var(--accent)]" />
-                Next Best Crops
-              </div>
+                <TrendingUp size={17} className="text-[var(--accent)]" />{t("field.nextCrops")} </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {nextCrop.recommendations.map((r: any) => (
                   <div key={r.crop} className="p-3.5 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)] space-y-1">
@@ -528,9 +502,7 @@ export default function FieldDetailPage() {
                       <span className="font-semibold text-[15px]">{r.crop}</span>
                       <span className="mono text-[12px] font-semibold text-[var(--accent)]">{r.match_score}%</span>
                     </div>
-                    <div className="text-[12.5px] mono text-[var(--status-healthy)]">
-                      ₹{Number(r.estimated_profit_inr_acre).toLocaleString()}/ac · {r.expected_yield_t_acre} t/ac
-                    </div>
+                    <div className="text-[12.5px] text-[var(--text-muted)]">{r.water_need} {t("field.demand")}</div>
                     <div className="text-[12px] text-[var(--text-secondary)]">{r.agronomic_benefit}</div>
                   </div>
                 ))}
@@ -541,9 +513,11 @@ export default function FieldDetailPage() {
           {/* Field Alert Threshold Configuration */}
           <FieldAlertConfigCard fieldId={id} />
 
+          <CropCycleCard key={id} fieldId={String(id)} defaultCrop={field.crop_type} onChange={loadAll} />
+
           {/* Manual Irrigation Log */}
           <form onSubmit={logIrrigation} className="v-card p-5 space-y-2.5">
-            <div className="font-semibold text-[15px]">Manual Water Log</div>
+            <div className="font-semibold text-[15px]">{t("field.manualLog")}</div>
             {irrMsg && <div className="text-[12.5px] text-[var(--status-ok-text)]">{irrMsg}</div>}
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -551,15 +525,23 @@ export default function FieldDetailPage() {
                 type="number"
                 min="0"
                 step="1"
-                placeholder="Litres applied"
+                placeholder={t("field.litresApplied")}
                 value={irrLitres}
                 onChange={(e) => setIrrLitres(e.target.value)}
               />
-              <button type="submit" className="v-btn-secondary py-2 px-4 text-[13px]">
-                Log Water
-              </button>
+              <button type="submit" className="v-btn-secondary py-2 px-4 text-[13px]">{t("field.logWater")} </button>
             </div>
           </form>
+          <ConfirmDialog
+            open={deleteOpen}
+            title={`Delete ${field.field_name}?`}
+            description={t("field.deletion")}
+            confirmLabel="Delete Field"
+            destructive
+            loading={deleting}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleteOpen(false)}
+          />
         </div>
       )}
     </AppShell>

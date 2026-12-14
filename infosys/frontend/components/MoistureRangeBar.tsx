@@ -1,4 +1,7 @@
+"use client"
+
 import React from "react"
+import { useI18n } from "@/lib/i18n"
 
 export function MoistureRangeBar({
   moisture,
@@ -9,6 +12,9 @@ export function MoistureRangeBar({
   low: number
   high: number
 }) {
+  const { lang, t } = useI18n()
+  const number = new Intl.NumberFormat(`${lang}-IN`, { maximumFractionDigits: 1 })
+  const target = `${t("chart.target")} ${number.format(low)}–${number.format(high)}%`
   const val = moisture == null ? 0 : Math.max(0, Math.min(100, moisture))
   const lowPct = Math.max(0, Math.min(100, low))
   const highPct = Math.max(lowPct, Math.min(100, high))
@@ -28,7 +34,7 @@ export function MoistureRangeBar({
         <div
           style={{ left: `${lowPct}%`, width: `${Math.max(4, highPct - lowPct)}%` }}
           className="absolute inset-y-0 bg-[var(--accent-soft)] border-x border-[var(--accent)]/30"
-          title={`Target ${low}%–${high}%`}
+          title={target}
         />
         {moisture != null && (
           <div
@@ -39,7 +45,7 @@ export function MoistureRangeBar({
       </div>
       <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
         <span>0%</span>
-        <span>Target {low}–{high}%</span>
+        <span>{target}</span>
         <span>100%</span>
       </div>
     </div>

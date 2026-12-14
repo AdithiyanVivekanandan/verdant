@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -24,17 +25,7 @@ async def get_current_user(
         )
 
     token = authorization.split(" ", 1)[1].strip()
-    if token == "demo-token" and settings.APP_ENV != "production":
-        from sqlalchemy import text
-        row = db.execute(
-            text("SELECT p.id FROM profiles p ORDER BY (SELECT count(*) FROM fields f WHERE f.user_id = p.id) DESC, p.created_at ASC LIMIT 1")
-        ).first()
-        if row:
-            profile_id = row[0] if isinstance(row[0], UUID) else UUID(str(row[0]))
-            profile = db.query(Profile).filter(Profile.id == profile_id).first()
-            if profile is not None:
-                return profile
-
+    if token == "demo-token" and settings.APP_ENV == "development" and settings.ENABLE_DEMO_LOGIN:
         demo_uuid = UUID("00000000-0000-0000-0000-000000000001")
         profile = db.query(Profile).filter(Profile.supabase_user_id == demo_uuid).first()
         if profile is None:
@@ -66,7 +57,10 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    profile = db.query(Profile).filter(Profile.supabase_user_id == user_uuid).first()
+    def lookup_profile() -> Profile | None:
+        return db.query(Profile).filter(Profile.supabase_user_id == user_uuid).first()
+
+    profile = await run_in_threadpool(lookup_profile)
     if profile is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

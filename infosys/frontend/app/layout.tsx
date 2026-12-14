@@ -1,21 +1,25 @@
 import type { Metadata, Viewport } from "next"
-import { Manrope, Source_Serif_4, JetBrains_Mono } from "next/font/google"
+import localFont from "next/font/local"
 import "./globals.css"
+import { Providers } from "@/components/Providers"
 
-const manrope = Manrope({
-  subsets: ["latin"],
+const manrope = localFont({
+  src: "./fonts/manrope.woff2",
+  weight: "200 800",
   variable: "--font-sans",
   display: "swap",
 })
 
-const sourceSerif = Source_Serif_4({
-  subsets: ["latin"],
+const sourceSerif = localFont({
+  src: "./fonts/sourceserif4.woff2",
+  weight: "200 900",
   variable: "--font-serif",
   display: "swap",
 })
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+const jetbrainsMono = localFont({
+  src: "./fonts/jetbrainsmono.woff2",
+  weight: "100 800",
   variable: "--font-mono",
   display: "swap",
 })
@@ -44,7 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${manrope.variable} ${sourceSerif.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] antialiased">
-        {children}
+        <Providers>{children}</Providers>
       </body>
     </html>
   )

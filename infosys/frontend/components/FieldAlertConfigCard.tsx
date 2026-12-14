@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n"
+
 import React, { useCallback, useEffect, useState } from "react"
 import { api } from "@/lib/api"
 import { BellRing, RotateCcw, Play } from "lucide-react"
@@ -10,11 +12,22 @@ interface AlertCfg {
   enabled: boolean
   threshold_min: number | null
   threshold_max: number | null
+  drought_warning_level?: number | null
+  drought_critical_level?: number | null
+  prediction_horizon_hours?: number
   threshold_unit: string
   severity: string
   confidence_min: number
   cooldown_minutes: number
   hysteresis: number
+  is_override?: boolean
+  default_values?: {
+    threshold_min?: number | null
+    threshold_max?: number | null
+    drought_warning_level?: number | null
+    drought_critical_level?: number | null
+    prediction_horizon_hours?: number
+  }
   updated_at?: string | null
   version?: number
 }
@@ -29,6 +42,7 @@ const ALERT_LABELS: Record<string, string> = {
 }
 
 export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
+  const { t } = useI18n()
   const [configs, setConfigs] = useState<AlertCfg[]>([])
   const [saving, setSaving] = useState(false)
   const [evaluating, setEvaluating] = useState(false)
@@ -40,7 +54,7 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
       const res = await api.get<{ configs: AlertCfg[] }>(`/api/v1/fields/${fieldId}/alert-config`)
       setConfigs(res.configs || [])
     } catch {
-      // ignore
+      setErr("threshold.loadError")
     }
   }, [fieldId])
 
@@ -64,6 +78,9 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
           enabled: c.enabled,
           threshold_min: c.threshold_min,
           threshold_max: c.threshold_max,
+          drought_warning_level: c.drought_warning_level ?? null,
+          drought_critical_level: c.drought_critical_level ?? null,
+          prediction_horizon_hours: c.prediction_horizon_hours ?? 24,
           threshold_unit: c.threshold_unit,
           severity: c.severity,
           confidence_min: c.confidence_min,
@@ -72,9 +89,9 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
         })),
       })
       setConfigs(res.configs || [])
-      setMsg("Alert thresholds saved.")
-    } catch (e: any) {
-      setErr(e?.message || "Invalid alert configuration.")
+      setMsg(t("threshold.saved"))
+    } catch {
+      setErr("threshold.saveError")
     } finally {
       setSaving(false)
     }
@@ -90,7 +107,9 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
         configs: [],
       })
       setConfigs(res.configs || [])
-      setMsg("Recommended crop defaults restored.")
+      setMsg(t("threshold.restored"))
+    } catch {
+      setErr("threshold.saveError")
     } finally {
       setSaving(false)
     }
@@ -105,7 +124,9 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
         `/api/v1/fields/${fieldId}/alerts/evaluate`,
         {}
       )
-      setMsg(`Evaluated: ${res.created_count} new alert(s), ${res.resolved_count} resolved.`)
+      setMsg(t("threshold.evaluated").replace("{new}", String(res.created_count)).replace("{resolved}", String(res.resolved_count)))
+    } catch {
+      setErr("alerts.evaluateError")
     } finally {
       setEvaluating(false)
     }
@@ -116,25 +137,25 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-semibold text-[16px] flex items-center gap-2">
           <BellRing size={17} className="text-[var(--accent)]" />
-          <span>Field Alert Thresholds</span>
+          <span>{t("threshold.title")}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={handleEvaluateNow} disabled={evaluating} className="v-btn-secondary py-1.5 px-3 text-[12.5px]">
+          <button type="button" onClick={handleEvaluateNow} disabled={evaluating} className="v-btn-secondary min-h-11 py-1.5 px-3 text-[12.5px]">
             <Play size={13} />
-            <span>{evaluating ? "Checking..." : "Evaluate Now"}</span>
+            <span>{t(evaluating ? "alerts.evaluating" : "threshold.evaluate")}</span>
           </button>
-          <button type="button" onClick={handleRestoreDefaults} disabled={saving} className="v-btn-ghost py-1.5 px-2.5 text-[12.5px]">
+          <button type="button" onClick={handleRestoreDefaults} disabled={saving} className="v-btn-ghost min-h-11 py-1.5 px-2.5 text-[12.5px]">
             <RotateCcw size={13} />
-            <span>Defaults</span>
+            <span>{t("threshold.defaults")}</span>
           </button>
-          <button type="button" onClick={handleSave} disabled={saving} className="v-btn-primary py-1.5 px-3.5 text-[12.5px]">
-            {saving ? "Saving..." : "Save Thresholds"}
+          <button type="button" onClick={handleSave} disabled={saving} className="v-btn-primary min-h-11 py-1.5 px-3.5 text-[12.5px]">
+            {t(saving ? "settings.saving" : "threshold.save")}
           </button>
         </div>
       </div>
 
-      {msg && <div className="text-[12.5px] text-[var(--status-ok-text)]">{msg}</div>}
-      {err && <div className="text-[12.5px] text-[var(--status-danger-text)]">{err}</div>}
+      {msg && <div role="status" className="text-[12.5px] text-[var(--status-ok-text)]">{msg}</div>}
+      {err && <div role="alert" className="text-[12.5px] text-[var(--status-danger-text)]">{t(err)}</div>}
 
       <div className="space-y-2.5">
         {configs.map((c, idx) => (
@@ -147,9 +168,12 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
                   onChange={(e) => updateItem(idx, { enabled: e.target.checked })}
                   className="w-4 h-4 accent-[var(--accent)]"
                 />
-                <span>{ALERT_LABELS[c.alert_type] || c.alert_type}</span>
+                <span>{t(`threshold.type.${c.alert_type}`, ALERT_LABELS[c.alert_type] || c.alert_type)}</span>
                 <span className="mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-muted)]">
                   {c.threshold_unit}
+                </span>
+                <span className={`text-[10.5px] px-1.5 py-0.5 rounded font-medium ${c.is_override ? "bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}>
+                  {c.is_override ? t("threshold.override") : t("threshold.cropDefault")}
                 </span>
               </label>
               {c.updated_at && (
@@ -162,7 +186,7 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {c.alert_type !== "moisture_high" && c.alert_type !== "heavy_rain_forecast" && c.alert_type !== "sensor_stale" && (
                 <div>
-                  <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">Min ({c.threshold_unit})</label>
+                  <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">{t("threshold.min")}{c.threshold_unit})</label>
                   <input
                     type="number"
                     step="0.1"
@@ -174,7 +198,7 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
               )}
               {(c.alert_type === "moisture_high" || c.alert_type === "soil_ph_out_of_range" || c.alert_type === "heavy_rain_forecast" || c.alert_type === "sensor_stale") && (
                 <div>
-                  <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">Max ({c.threshold_unit})</label>
+                  <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">{t("threshold.max")}{c.threshold_unit})</label>
                   <input
                     type="number"
                     step="0.1"
@@ -185,20 +209,20 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
                 </div>
               )}
               <div>
-                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">Severity</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">{t("threshold.severity")}</label>
                 <select
                   value={c.severity}
                   onChange={(e) => updateItem(idx, { severity: e.target.value })}
                   className="v-input py-1.5 text-[13px]"
                 >
-                  <option value="info">Info</option>
-                  <option value="warning">Warning</option>
-                  <option value="urgent">Urgent</option>
-                  <option value="critical">Critical</option>
+                  <option value="info">{t("threshold.info")}</option>
+                  <option value="warning">{t("threshold.warning")}</option>
+                  <option value="urgent">{t("threshold.urgent")}</option>
+                  <option value="critical">{t("threshold.critical")}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">Cooldown (min)</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">{t("threshold.cooldown")}</label>
                 <input
                   type="number"
                   min="5"
@@ -208,7 +232,7 @@ export function FieldAlertConfigCard({ fieldId }: { fieldId: string }) {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">Hysteresis</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-0.5">{t("threshold.hysteresis")}</label>
                 <input
                   type="number"
                   step="0.1"

@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react"
 import type * as echarts from "echarts"
+import { useI18n } from "@/lib/i18n"
 import { EChartBox } from "@/components/EChartBox"
 
 export interface HistoryReadingPoint {
@@ -14,15 +15,15 @@ export interface HistoryWeatherPoint {
   recorded_at: string
   temperature: number
   humidity: number
-  rainfall_mm: number
-  rainfall_probability: number
+  rainfall_mm: number | null
+  rainfall_probability: number | null
 }
 
 export function RainMoistureChart({
   readings,
   weather,
-  thresholdLow = 28,
-  thresholdHigh = 46,
+  thresholdLow,
+  thresholdHigh,
   height = 300,
 }: {
   readings: HistoryReadingPoint[]
@@ -31,43 +32,22 @@ export function RainMoistureChart({
   thresholdHigh?: number
   height?: number
 }) {
+  const { lang, t } = useI18n()
   const option = useMemo<echarts.EChartsCoreOption>(() => {
     const labels: string[] = []
     const moistureSeries: (number | null)[] = []
-    const rainSeries: number[] = []
+    const rainSeries: (number | null)[] = []
     const tempSeries: (number | null)[] = []
-
-    const weatherByTs = new Map<string, HistoryWeatherPoint>()
-    for (const w of weather) {
-      weatherByTs.set(w.recorded_at.slice(0, 13), w)
-    }
-
-    const baseList = readings.length > 0 ? readings : weather.map((w) => ({ recorded_at: w.recorded_at, moisture_percentage: NaN }))
-
-    // Detect contiguous rain ranges so we can highlight them brightly
-    const rainRanges: [{ xAxis: number }, { xAxis: number }][] = []
-    let rangeStart: number | null = null
-
-    baseList.forEach((pt, idx) => {
-      const d = new Date(pt.recorded_at)
-      const label = `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${d.getHours().toString().padStart(2, "0")}:00`
-      labels.push(label)
-      moistureSeries.push(Number.isFinite(pt.moisture_percentage) ? pt.moisture_percentage : null)
-
-      const w = weatherByTs.get(pt.recorded_at.slice(0, 13)) || weather[idx]
-      const rain = w ? Number(w.rainfall_mm || 0) : 0
-      rainSeries.push(rain)
-      tempSeries.push(w ? Number(w.temperature) : null)
-
-      if (rain > 0.2) {
-        if (rangeStart === null) rangeStart = idx
-      } else if (rangeStart !== null) {
-        rainRanges.push([{ xAxis: rangeStart }, { xAxis: idx - 1 }])
-        rangeStart = null
-      }
-    })
-    if (rangeStart !== null) {
-      rainRanges.push([{ xAxis: rangeStart }, { xAxis: baseList.length - 1 }])
+    const hour = (timestamp: string) => Math.floor(new Date(timestamp).getTime() / 3_600_000)
+    const weatherByHour = new Map(weather.map((point) => [hour(point.recorded_at), point]))
+    const moistureByHour = new Map(readings.map((point) => [hour(point.recorded_at), point]))
+    const hours = Array.from(new Set([...Array.from(weatherByHour.keys()), ...Array.from(moistureByHour.keys())])).sort((a, b) => a - b)
+    for (const time of hours) {
+      const date = new Date(time * 3_600_000)
+      labels.push(date.toLocaleString(`${lang}-IN`, { month: "short", day: "numeric", hour: "2-digit" }))
+      moistureSeries.push(moistureByHour.get(time)?.moisture_percentage ?? null)
+      rainSeries.push(weatherByHour.get(time)?.rainfall_mm ?? null)
+      tempSeries.push(weatherByHour.get(time)?.temperature ?? null)
     }
 
     return {
@@ -87,7 +67,7 @@ export function RainMoistureChart({
       },
       grid: {
         left: 40,
-        right: 42,
+        right: 105,
         top: 38,
         bottom: 28,
         containLabel: false,
@@ -105,26 +85,27 @@ export function RainMoistureChart({
       yAxis: [
         {
           type: "value",
-          name: "Moisture %",
+          name: t("reports.moistureAxis"),
           min: 0,
-          max: 85,
+          max: 100,
           nameTextStyle: { color: "#707873", fontSize: 11 },
           splitLine: { lineStyle: { color: "rgba(112, 120, 115, 0.14)", type: "dashed" } },
           axisLabel: { color: "#707873", fontSize: 11, formatter: "{value}%" },
         },
         {
           type: "value",
-          name: "Rain mm",
+          name: t("chart.rain"),
           min: 0,
           max: (val: { max: number }) => Math.max(12, Math.ceil(val.max * 1.35)),
           nameTextStyle: { color: "#0284C7", fontSize: 11, fontWeight: 600 },
           splitLine: { show: false },
           axisLabel: { color: "#0284C7", fontSize: 11, formatter: "{value}mm" },
         },
+        { type: "value", name: t("chart.temperature"), offset: 58, splitLine: { show: false } },
       ],
       series: [
         {
-          name: "Soil Moisture (%)",
+          name: t("common.moisture"),
           type: "line",
           smooth: 0.35,
           yAxisIndex: 0,
@@ -146,31 +127,17 @@ export function RainMoistureChart({
               ],
             },
           },
-          markArea: {
+          markArea: thresholdLow != null && thresholdHigh != null ? {
             silent: true,
-            items: [],
-            data: [
-              [
-                {
-                  yAxis: thresholdLow,
-                  itemStyle: { color: "rgba(22, 121, 75, 0.09)" },
-                  label: { show: true, position: "insideTopLeft", formatter: `Target ${thresholdLow}–${thresholdHigh}%`, color: "#16794B", fontSize: 10.5 },
-                },
-                { yAxis: thresholdHigh },
-              ],
-              ...rainRanges.map((r) => [
-                {
-                  ...r[0],
-                  itemStyle: { color: "rgba(14, 165, 233, 0.14)" },
-                  label: { show: true, position: "insideTop", formatter: "Rain Event", color: "#0284C7", fontSize: 10, fontWeight: 600 },
-                },
-                r[1],
-              ]),
-            ],
-          },
+            data: [[
+              { yAxis: thresholdLow, itemStyle: { color: "rgba(22, 121, 75, 0.09)" },
+                label: { show: true, position: "insideTopLeft", formatter: `${t("chart.target")} ${thresholdLow}–${thresholdHigh}%` } },
+              { yAxis: thresholdHigh },
+            ]],
+          } : undefined,
         },
         {
-          name: "Rainfall (mm)",
+          name: t("chart.rain"),
           type: "bar",
           yAxisIndex: 1,
           data: rainSeries,
@@ -184,9 +151,9 @@ export function RainMoistureChart({
           },
         },
         {
-          name: "Air Temp (°C)",
+          name: t("chart.temperature"),
           type: "line",
-          yAxisIndex: 0,
+          yAxisIndex: 2,
           data: tempSeries,
           smooth: true,
           symbol: "none",
@@ -195,7 +162,7 @@ export function RainMoistureChart({
         },
       ],
     }
-  }, [readings, weather, thresholdLow, thresholdHigh])
+  }, [readings, weather, thresholdLow, thresholdHigh, t, lang])
 
-  return <EChartBox option={option} height={height} />
+  return <EChartBox option={option} height={height} description={t("home.historyChart")} />
 }

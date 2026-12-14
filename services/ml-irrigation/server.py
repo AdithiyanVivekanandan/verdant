@@ -15,6 +15,7 @@ Protected by bearer / X-Internal-Token authentication (or dev demo-token when AP
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -38,7 +39,7 @@ from optimizer import OptimizerRequest, optimize_irrigation_schedule
 from registry import ModelRegistry
 
 ARTIFACTS_DIR = BASE_DIR / "artifacts"
-PRED_DB_PATH = BASE_DIR / "registry" / "predictions.db"
+PRED_DB_PATH = Path(os.environ["ML_PREDICTION_DB_PATH"]) if "ML_PREDICTION_DB_PATH" in os.environ else BASE_DIR / "registry" / "predictions.db"
 REPORT_PATH = BASE_DIR / "benchmark_report.json"
 
 
@@ -65,32 +66,28 @@ class InferenceEngine:
         self.loaded = False
         self.bundle: dict[str, Any] | None = None
         self.aux: dict[str, Any] | None = None
-        self.model_name = "HistGradientBoosting"
-        self.model_version = "2.0.0"
+        self.model_name = None
+        self.model_version = None
+        self.registry_run = None
         self.registry = ModelRegistry()
         _init_pred_db()
         self.load()
 
     def load(self) -> None:
-        if REPORT_PATH.exists():
-            try:
-                rep = json.loads(REPORT_PATH.read_text())
-                if rep.get("promoted_primary_model"):
-                    self.model_name = str(rep["promoted_primary_model"])
-            except Exception:
-                pass
-        bundle_path = ARTIFACTS_DIR / f"{self.model_name.lower()}_bundle.joblib"
+        production = next((run for run in self.registry.list_runs() if run.get("stage") == "production"
+                           and run.get("feature_schema_version") == FEATURE_SCHEMA_VERSION), None)
+        if production is None:
+            return
+        bundle_path = ARTIFACTS_DIR / Path(production["artifact_path"]).name
+        if not bundle_path.is_file():
+            return
+        self.bundle = joblib.load(bundle_path)
+        self.model_name = production["model_name"]
+        self.model_version = production["version"]
+        self.registry_run = production
+        self.loaded = True
         aux_path = ARTIFACTS_DIR / "multi_horizon_and_timing.joblib"
-        if not bundle_path.exists():
-            bundle_path = ARTIFACTS_DIR / "histgradientboosting_bundle.joblib"
-        if not bundle_path.exists():
-            candidates = list(ARTIFACTS_DIR.glob("*_bundle.joblib"))
-            if candidates:
-                bundle_path = candidates[0]
-        if bundle_path.exists():
-            self.bundle = joblib.load(bundle_path)
-            self.loaded = True
-        if aux_path.exists():
+        if aux_path.is_file():
             self.aux = joblib.load(aux_path)
 
     def predict(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -99,10 +96,30 @@ class InferenceEngine:
         if not self.loaded or self.bundle is None:
             raise RuntimeError("Trained irrigation models not found; run train_benchmark.py first")
 
-        vec = build_feature_vector(payload).reshape(1, -1)
+        payload = dict(payload)
+        now = datetime.now(timezone.utc)
+        required = {
+            "moisture_now": ("soil_moisture_pct", 0, 100),
+            "weather_temp_c": ("temp_c", -60, 65),
+            "weather_humidity_pct": ("humidity_pct", 0, 100),
+            "rain_forecast_24h_mm": ("rain_forecast_24h_mm", 0, 1000),
+            "area_acres": ("area_acres", 0.001, 1000000),
+        }
+        for key, (alias, lower, upper) in required.items():
+            value = payload.get(key, payload.get(alias))
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not lower <= value <= upper:
+                raise ValueError(f"{key} is required and must be within {lower}–{upper}")
+            payload[key] = float(value)
+        for key in ("crop_type", "soil_type", "growth_stage"):
+            if not isinstance(payload.get(key), str) or not payload[key].strip():
+                raise ValueError(f"{key} is required")
+        payload.setdefault("hour_of_day", now.hour)
+        payload.setdefault("day_of_year", now.timetuple().tm_yday)
+        vec = build_feature_vector(payload, impute_missing=True).reshape(1, -1)
+        imputed_features = [col for col, missing in zip(FEATURE_COLUMNS, np.isnan(vec[0])) if missing]
         m_raw = float(self.bundle["moisture"].predict(vec)[0])
         if self.bundle.get("moisture_target_mode") == "residual_delta":
-            m_now = float(payload.get("moisture_now") if payload.get("moisture_now") is not None else payload.get("soil_moisture_pct", 30.0))
+            m_now = payload["moisture_now"]
             m24 = float(np.clip(m_now + m_raw, 0.0, 100.0))
         else:
             m24 = float(np.clip(m_raw, 0.0, 100.0))
@@ -113,8 +130,8 @@ class InferenceEngine:
             str(payload.get("growth_stage", "vegetative")),
             str(payload.get("soil_type", "loamy")),
         )
-        demands = {"6h_mm": round(irr_mm * 0.25, 2), "12h_mm": round(irr_mm * 0.5, 2), "24h_mm": round(irr_mm, 2), "48h_mm": round(irr_mm * 1.85, 2)}
-        timing = "morning_window"
+        demands = {"24h_mm": round(irr_mm, 2)}
+        timing = None
         if self.aux is not None:
             d_raw = np.clip(self.aux["demand_model"].predict(vec)[0], 0.0, 90.0)
             demands = {
@@ -127,14 +144,18 @@ class InferenceEngine:
 
         pred_id = "pred-" + str(uuid.uuid4())[:12]
         field_id = int(payload.get("field_id", 0))
-        area_acres = float(payload.get("area_acres", 1.0) or 1.0)
+        area_acres = float(payload["area_acres"])
         area_m2 = max(0.05, area_acres) * 4046.8564
 
+        if not math.isfinite(m24) or not math.isfinite(irr_mm):
+            raise ValueError("Model did not return finite outputs")
         out = {
             "prediction_id": pred_id,
             "field_id": field_id,
             "model_name": self.model_name,
             "model_version": self.model_version,
+            "registry_run_id": self.registry_run["run_id"],
+            "imputed_features": imputed_features,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "raw_ml_prediction": {
                 "predicted_moisture_24h_pct": round(m24, 2),
@@ -216,7 +237,7 @@ async def schedule_endpoint(request: Request) -> JSONResponse:
 
         opt_req = OptimizerRequest(
             field_id=int(payload.get("field_id", 0)),
-            area_acres=float(payload.get("area_acres", 1.0) or 1.0),
+            area_acres=float(payload["area_acres"]),
             crop_type=str(payload.get("crop_type", "tomato")),
             growth_stage=str(payload.get("growth_stage", "vegetative")),
             soil_moisture_pct=moist_val,
@@ -226,9 +247,9 @@ async def schedule_endpoint(request: Request) -> JSONResponse:
             rain_forecast_24h_mm=float(payload.get("rain_forecast_24h_mm", 0.0) or 0.0),
             target_low_pct=float(payload.get("target_low_pct") or (hy["pwp_pct"] + 0.25 * (hy["fc_pct"] - hy["pwp_pct"]))),
             target_high_pct=float(payload.get("target_high_pct") or hy["fc_pct"]),
-            daily_water_budget_litres=float(payload.get("daily_water_budget_litres", 15000.0) or 15000.0),
+            daily_water_budget_litres=float(payload["daily_water_budget_litres"]),
             flow_rate_lpm=float(payload["flow_rate_lpm"]) if payload.get("flow_rate_lpm") else None,
-            current_hour_local=int(payload.get("hour_of_day", 8) or 8),
+            current_hour_local=int(payload.get("hour_of_day", datetime.now(timezone.utc).hour)),
         )
         decision = optimize_irrigation_schedule(opt_req).to_dict()
         return JSONResponse({
@@ -263,10 +284,10 @@ async def models_status(request: Request) -> JSONResponse:
     if not _authorized(request):
         return JSONResponse({"detail": "Unauthorized"}, status_code=401)
     runs = ENGINE.registry.list_runs()
-    prod = [r for r in runs if r.get("stage") == "production"]
+    active = {**ENGINE.registry_run, "model_version": ENGINE.model_version} if ENGINE.registry_run else None
     return JSONResponse({
         "service_ready": ENGINE.loaded,
-        "active_model": prod[0] if prod else None,
+        "active_model": active if ENGINE.loaded else None,
         "registered_runs_count": len(runs),
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "feature_count": len(FEATURE_COLUMNS),
@@ -306,6 +327,6 @@ app = Starlette(
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.getenv("ML_SERVICE_PORT", "8005"))
+    port = int(os.getenv("ML_SERVICE_PORT", os.getenv("PORT", "8005")))
     host = os.getenv("ML_SERVICE_HOST", "0.0.0.0")
     uvicorn.run(app, host=host, port=port)

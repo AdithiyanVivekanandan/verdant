@@ -18,6 +18,8 @@ from app.api.v1.endpoints.brief_decision_copilot import (
 )
 from app.api.v1.endpoints.full_parity import parity_router
 from app.api.v1.endpoints.notifications import notifications_router, webhooks_router
+from app.api.v1.endpoints.reports import reports_router
+from app.api.v1.endpoints.speech import router as speech_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["auth"])
@@ -38,3 +40,5 @@ api_router.include_router(vision_router, prefix="/vision", tags=["vision"])
 api_router.include_router(parity_router, tags=["parity"])
 api_router.include_router(notifications_router, tags=["notifications"])
 api_router.include_router(webhooks_router, tags=["webhooks"])
+api_router.include_router(reports_router, prefix="/reports", tags=["reports"])
+api_router.include_router(speech_router, prefix="/speech", tags=["speech"])

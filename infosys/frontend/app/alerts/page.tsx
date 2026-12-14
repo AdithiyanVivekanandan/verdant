@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
+import { SpeakButton } from "@/components/SpeakButton"
+import { Lang, useI18n } from "@/lib/i18n"
 import { AppShell } from "@/components/AppShell"
 import { api } from "@/lib/api"
 import {
@@ -48,67 +50,99 @@ const COPY = {
 }
 
 export default function AlertsPage() {
-  const [lang, setLang] = useState<"en" | "hi" | "kn">("en")
+  const { lang, setLang, t } = useI18n()
   const [alerts, setAlerts] = useState<any[]>([])
   const [fields, setFields] = useState<any[]>([])
   const [selectedField, setSelectedField] = useState("")
   const [selectedSev, setSelectedSev] = useState("")
+  const [selectedCategory, setSelectedCategory] = useState("")
+  const [selectedStatus, setSelectedStatus] = useState("")
   const [selectedDate, setSelectedDate] = useState("")
   const [detail, setDetail] = useState<any>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [actionError, setActionError] = useState("")
   const [loading, setLoading] = useState(true)
+  const [evaluatingFarm, setEvaluatingFarm] = useState(false)
 
-  const t = COPY[lang]
+  const copy = COPY[lang]
 
   const load = useCallback(async () => {
     setLoading(true)
+    setLoadError(false)
     try {
       const qs = new URLSearchParams()
       if (selectedField) qs.set("field_id", selectedField)
       if (selectedSev) qs.set("severity", selectedSev)
+      if (selectedCategory) qs.set("category", selectedCategory)
+      if (selectedStatus) qs.set("status", selectedStatus)
       if (selectedDate) qs.set("from_date", `${selectedDate}T00:00:00Z`)
       const [a, f] = await Promise.all([
-        api.get<any[]>(`/api/v1/alerts?${qs.toString()}`).catch(() => []),
+        api.get<any[]>(`/api/v1/alerts?${qs.toString()}`),
         api.get<any[]>("/api/v1/fields/").catch(() => []),
       ])
       setAlerts(Array.isArray(a) ? a : [])
       setFields(Array.isArray(f) ? f : [])
+    } catch {
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
-  }, [selectedField, selectedSev, selectedDate])
+  }, [selectedField, selectedSev, selectedCategory, selectedStatus, selectedDate])
+
+  async function handleEvaluateFarm() {
+    setEvaluatingFarm(true)
+    setActionError("")
+    try {
+      await api.post("/api/v1/alerts/evaluate-farm", {})
+      await load()
+    } catch {
+      setActionError("alerts.evaluateError")
+    } finally {
+      setEvaluatingFarm(false)
+    }
+  }
 
   useEffect(() => {
     load()
   }, [load])
 
-  async function openDetail(id: string) {
-    const d = await api.get(`/api/v1/alerts/${id}`).catch(() => null)
-    setDetail(d)
-  }
+  const openDetail = useCallback(async (id: string) => {
+    setActionError("")
+    try {
+      setDetail(await api.get(`/api/v1/alerts/${encodeURIComponent(id)}`))
+    } catch {
+      setDetail(null)
+      setActionError("alerts.detailError")
+    }
+  }, [])
 
-  async function handleAck(id: string) {
-    await api.post(`/api/v1/alerts/${id}/acknowledge`, {})
-    load()
-    if (detail?.id === id) openDetail(id)
-  }
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id")
+    if (id) void openDetail(id)
+  }, [openDetail])
 
-  async function handleResolve(id: string) {
-    await api.post(`/api/v1/alerts/${id}/resolve`, {})
-    load()
-    if (detail?.id === id) openDetail(id)
+  async function updateAlert(id: string, action: "acknowledge" | "resolve") {
+    setActionError("")
+    try {
+      await api.post(`/api/v1/alerts/${id}/${action}`, {})
+      await load()
+      if (detail?.id === id) await openDetail(id)
+    } catch {
+      setActionError("alerts.updateError")
+    }
   }
 
   const activeCount = alerts.filter((a) => a.status === "active").length
 
   function sevBadge(sev: string) {
     if (sev === "critical") return "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
-    if (sev === "urgent" || sev === "warning") return "bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]"
+    if (sev === "high" || sev === "urgent" || sev === "warning") return "bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]"
     return "bg-[var(--status-info-soft)] text-[var(--status-info)]"
   }
 
   function sevIcon(sev: string) {
     if (sev === "critical") return <ShieldAlert size={16} className="text-[var(--status-critical)]" />
-    if (sev === "urgent" || sev === "warning") return <AlertTriangle size={16} className="text-[var(--status-warning)]" />
+    if (sev === "high" || sev === "urgent" || sev === "warning") return <AlertTriangle size={16} className="text-[var(--status-warning)]" />
     return <Info size={16} className="text-[var(--status-info)]" />
   }
 
@@ -118,24 +152,27 @@ export default function AlertsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <h1 className="font-editorial text-[26px] font-semibold">{t.title}</h1>
+              <h1 className="font-editorial text-[26px] font-semibold">{copy.title}</h1>
               <span className="mono text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                {activeCount} {t.unread}
+                {activeCount} {copy.unread}
               </span>
             </div>
-            <p className="text-[13.5px] text-[var(--text-secondary)]">{t.subtitle}</p>
+            <p className="text-[13.5px] text-[var(--text-secondary)]">{copy.subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
             <select
               value={lang}
-              onChange={(e) => setLang(e.target.value as any)}
+              onChange={(e) => setLang(e.target.value as Lang)}
               className="v-input w-auto py-1.5 text-[12.5px]"
-              aria-label="Language"
+              aria-label={t("common.language")}
             >
               <option value="en">English</option>
               <option value="hi">हिन्दी</option>
               <option value="kn">ಕನ್ನಡ</option>
             </select>
+            <button type="button" onClick={handleEvaluateFarm} disabled={evaluatingFarm} className="v-btn-primary py-1.5 px-3 text-[13px]">
+              {evaluatingFarm ? t("alerts.evaluating") : t("alerts.evaluate")}
+            </button>
             <button type="button" onClick={load} className="v-btn-secondary py-1.5 px-3 text-[13px]">
               <RefreshCw size={14} />
             </button>
@@ -143,21 +180,35 @@ export default function AlertsPage() {
         </div>
 
         {/* Filters */}
-        <div className="v-card p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="v-card p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <select value={selectedField} onChange={(e) => setSelectedField(e.target.value)} className="v-input py-2 text-[13px]">
-            <option value="">{t.allFields}</option>
+            <option value="">{copy.allFields}</option>
             {fields.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.field_name}
               </option>
             ))}
           </select>
+          <select value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="v-input py-2 text-[13px]">
+            <option value="">{t("alerts.categories")}</option>
+            <option value="drought_risk">{t("alerts.drought")}</option>
+            <option value="over_watering">{t("alerts.overwater")}</option>
+            <option value="sensor_failure">{t("alerts.sensor")}</option>
+            <option value="soil_health">{t("alerts.soil")}</option>
+          </select>
           <select value={selectedSev} onChange={(e) => setSelectedSev(e.target.value)} className="v-input py-2 text-[13px]">
-            <option value="">{t.allSeverities}</option>
-            <option value="critical">Critical</option>
-            <option value="urgent">Urgent</option>
-            <option value="warning">Warning</option>
-            <option value="info">Info</option>
+            <option value="">{copy.allSeverities}</option>
+            <option value="critical">{t("common.critical")}</option>
+            <option value="high">{t("common.high")}</option>
+            <option value="warning">{t("common.warning")}</option>
+            <option value="info">{t("common.info")}</option>
+          </select>
+          <select value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} className="v-input py-2 text-[13px]">
+            <option value="">{t("alerts.statuses")}</option>
+            <option value="active">{t("common.active")}</option>
+            <option value="acknowledged">{t("common.acknowledged")}</option>
+            <option value="resolved">{t("common.resolved")}</option>
+            <option value="suppressed">{t("common.suppressed")}</option>
           </select>
           <input
             type="date"
@@ -167,15 +218,19 @@ export default function AlertsPage() {
           />
         </div>
 
+        {actionError && <p role="alert">{t(actionError)}</p>}
+
         {/* Alert List + Detail */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 space-y-3">
             {loading ? (
-              <div className="v-card p-6 text-[13.5px]">Loading alerts...</div>
+              <div className="v-card p-6 text-[13.5px]">{t("alerts.loading")}</div>
+            ) : loadError ? (
+              <p className="v-card p-5" role="alert">{t("alerts.loadError")}</p>
             ) : alerts.length === 0 ? (
               <div className="v-card p-8 text-center space-y-2">
                 <Bell size={24} className="mx-auto text-[var(--text-muted)]" />
-                <div className="text-[14px] text-[var(--text-secondary)]">{t.empty}</div>
+                <div className="text-[14px] text-[var(--text-secondary)]">{copy.empty}</div>
               </div>
             ) : (
               alerts.map((a) => (
@@ -191,10 +246,10 @@ export default function AlertsPage() {
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded capitalize ${sevBadge(a.severity)}`}>
-                        {a.severity}
+                        {t(`common.${a.severity}`, a.severity)}
                       </span>
                       <span className="text-[11px] mono px-2 py-0.5 rounded bg-[var(--bg-raised)] capitalize">
-                        {a.status}
+                        {t(`common.${a.status}`, a.status)}
                       </span>
                     </div>
                   </div>
@@ -209,13 +264,13 @@ export default function AlertsPage() {
                     </div>
                     <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                       {a.status === "active" && (
-                        <button type="button" onClick={() => handleAck(a.id)} className="v-btn-primary py-1 px-2.5 text-[12px]">
-                          {t.ack}
+                        <button type="button" onClick={() => updateAlert(a.id, "acknowledge")} className="v-btn-primary py-1 px-2.5 text-[12px]">
+                          {copy.ack}
                         </button>
                       )}
                       {a.status !== "resolved" && (
-                        <button type="button" onClick={() => handleResolve(a.id)} className="v-btn-secondary py-1 px-2.5 text-[12px]">
-                          {t.resolve}
+                        <button type="button" onClick={() => updateAlert(a.id, "resolve")} className="v-btn-secondary py-1 px-2.5 text-[12px]">
+                          {copy.resolve}
                         </button>
                       )}
                     </div>
@@ -231,17 +286,30 @@ export default function AlertsPage() {
               <>
                 <div className="font-semibold text-[15px]">{detail.title}</div>
                 <p className="text-[13px] text-[var(--text-secondary)]">{detail.description}</p>
+                <SpeakButton key={`${detail.id}-${lang}`} source={{ kind: "alert", id: detail.id }} />
+                {detail.recommended_action && (
+                  <div className="text-[12.5px] p-2.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <strong>{t("alerts.action")}</strong> {detail.recommended_action}
+                  </div>
+                )}
+                {detail.suppression_reason && (
+                  <div className="text-[12.5px] p-2.5 rounded-lg bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]">
+                    <strong>{t("alerts.suppressed")}</strong> {detail.suppression_reason}
+                  </div>
+                )}
                 <div className="text-[12px] mono space-y-1 p-3 rounded-xl bg-[var(--bg-raised)]">
-                  <div>Source: {detail.source} {detail.model_version && `(${detail.model_version})`}</div>
-                  {detail.prediction_horizon && <div>Horizon: +{detail.prediction_horizon}h</div>}
-                  <div>Observed: {detail.observed_value ?? "—"} {detail.unit}</div>
-                  <div>Threshold: {detail.threshold_value ?? "—"} {detail.unit}</div>
-                  <div>Created: {detail.created_at ? new Date(detail.created_at).toLocaleString() : "—"}</div>
+                  <div>{t("alerts.category")} {detail.alert_category || detail.alert_type}</div>
+                  <div>{t("alerts.source")} {detail.source} {detail.model_name ? `(${detail.model_name} ${detail.model_version || ""})` : detail.model_version && `(${detail.model_version})`}</div>
+                  {detail.prediction_horizon && <div>{t("alerts.horizon")}{detail.prediction_horizon}h</div>}
+                  <div>{t("alerts.observed")} {detail.observed_value ?? "—"} {detail.unit}</div>
+                  <div>{t("alerts.threshold")} {detail.threshold_value ?? "—"} {detail.unit}</div>
+                  <div>{t("alerts.created")} {detail.created_at ? new Date(detail.created_at).toLocaleString(`${lang}-IN`) : "—"}</div>
+                  {detail.last_evaluated_at && <div>{t("alerts.checked")} {new Date(detail.last_evaluated_at).toLocaleString(`${lang}-IN`)}</div>}
                 </div>
 
                 {detail.notification_jobs?.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-[12.5px] font-semibold">Delivery Channels</div>
+                    <div className="text-[12.5px] font-semibold">{t("alerts.delivery")}</div>
                     {detail.notification_jobs.map((j: any) => (
                       <div key={j.id} className="flex items-center justify-between text-[12px] p-2 rounded-lg bg-[var(--bg-raised)]">
                         <span className="uppercase font-semibold mono">{j.channel}</span>
@@ -255,14 +323,14 @@ export default function AlertsPage() {
                   href={`/fields/${detail.field_id}`}
                   className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--accent)] hover:underline"
                 >
-                  <span>Open Field & Thresholds</span>
+                  <span>{t("alerts.openField")}</span>
                   <ArrowRight size={14} />
                 </Link>
               </>
             ) : (
               <div className="text-[13px] text-[var(--text-muted)] flex items-center gap-2">
                 <CheckCircle2 size={16} />
-                <span>Select an alert to view evidence & delivery status.</span>
+                <span>{t("alerts.select")}</span>
               </div>
             )}
           </div>

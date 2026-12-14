@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -20,8 +21,11 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     Uuid,
+    event,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Session, with_loader_criteria
 
 from app.core.database import Base
 
@@ -52,6 +56,8 @@ class Profile(Base):
     phone_verified = Column(Boolean, default=False, nullable=False)
     sms_consent = Column(Boolean, default=False, nullable=False)
     sms_opted_out_at = Column(DateTime(timezone=True), nullable=True)
+    email_consent = Column(Boolean, default=False, server_default="false", nullable=False)
+    email_verified = Column(Boolean, default=False, server_default="false", nullable=False)
     email_unsubscribed = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
@@ -287,7 +293,8 @@ class VisionDiagnosis(Base):
     crop_type = Column(String(64), default="", nullable=False)
     image_ref = Column(Text, default="", nullable=False)
     diagnosis_label = Column(String(120), nullable=False)
-    confidence = Column(Float, default=0.0, nullable=False)
+    confidence = Column(Float, nullable=True)
+    severity = Column(String(24), default="unknown", server_default="unknown", nullable=False)
     recommendations = Column(JSONType, default=list, nullable=False)
     provider = Column(String(32), default="efficientnet_b0", nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
@@ -301,6 +308,7 @@ class IrrigationPrediction(Base):
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
     predicted_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
     target_time = Column(DateTime(timezone=True), nullable=True)
+    horizon_hours = Column(Integer, default=24, server_default="24", nullable=False)
     current_moisture = Column(Float, nullable=True)
     predicted_moisture = Column(Float, nullable=True)
     moisture_trend = Column(Float, nullable=True)
@@ -308,7 +316,10 @@ class IrrigationPrediction(Base):
     estimated_volume_litres = Column(Float, nullable=True)
     model_name = Column(String(64), default="GradientBoosting", nullable=False)
     model_version = Column(String(32), default="2.0.0", nullable=False)
-    confidence = Column(Float, default=0.85, nullable=False)
+    mlflow_run_id = Column(String(64), default="", nullable=False)
+    feature_schema_version = Column(String(24), default="v2.0", nullable=False)
+    approved_for_alerts = Column(Boolean, default=False, server_default="false", nullable=False)
+    confidence = Column(Float, nullable=True)
     status = Column(String(32), default="ok", nullable=False)
     data_freshness = Column(String(32), default="fresh", nullable=False)
     reason = Column(Text, default="", nullable=False)
@@ -404,13 +415,18 @@ class CropCycle(Base):
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
-    crop_type = Column(String(64), nullable=False)
+    crop_type = Column("crop_name", Text, nullable=False)
     variety = Column(String(64), default="", nullable=False)
     season = Column(String(32), default="kharif", nullable=False)
     sowing_date = Column(Date, nullable=False)
     current_stage = Column(String(32), default="initial", nullable=False)
     status = Column(String(24), default="active", nullable=False)
     notes = Column(Text, default="", nullable=False)
+    expected_harvest_date = Column(Date, nullable=True)
+    marketable_yield_kg_per_acre = Column(Float, nullable=True)
+    selling_price_inr_per_kg = Column(Float, nullable=True)
+    production_cost_inr = Column(Float, nullable=True)
+    estimate_source = Column(String(256), nullable=True)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
@@ -455,9 +471,12 @@ class WeatherForecastSnapshot(Base):
     id = Column(Integer, primary_key=True, index=True)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
     provider = Column(String(32), nullable=False)
+    forecast_horizon_hours = Column(Integer, default=24, nullable=True)
     expected_rain_mm = Column(Float, nullable=True)
     rain_probability_pct = Column(Float, nullable=True)
-    fetched_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    fetched_at = Column("issued_at", DateTime(timezone=True), default=_utcnow, nullable=False)
+    target_timestamp = Column(DateTime(timezone=True), nullable=False)
+    horizon_hours = Column(Integer, nullable=False)
 
 
 class FarmerFeedbackOutcome(Base):
@@ -502,10 +521,14 @@ class FieldAlertConfig(Base):
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
     farmer_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    crop_cycle_id = Column(Uuid(as_uuid=True), ForeignKey("crop_cycles.id", ondelete="SET NULL"), nullable=True)
     alert_type = Column(String(48), nullable=False)
     enabled = Column(Boolean, default=True, nullable=False)
     threshold_min = Column(Float, nullable=True)
     threshold_max = Column(Float, nullable=True)
+    drought_warning_level = Column(Float, nullable=True)
+    drought_critical_level = Column(Float, nullable=True)
+    prediction_horizon_hours = Column(Integer, default=24, server_default="24", nullable=False)
     threshold_unit = Column(String(24), default="%", nullable=False)
     severity = Column(String(20), default="warning", nullable=False)
     confidence_min = Column(Float, default=0.65, nullable=False)
@@ -518,13 +541,31 @@ class FieldAlertConfig(Base):
     version = Column(Integer, default=1, nullable=False)
 
 
+class TelegramConnection(Base):
+    __tablename__ = "telegram_connections"
+
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    id = Column(Uuid(as_uuid=True), default=uuid4, nullable=False, unique=True)
+    chat_id = Column(BigInteger, nullable=True, unique=True)
+    token_digest = Column(String(64), nullable=True, unique=True)
+    token_expires_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SmsTestBudget(Base):
+    __tablename__ = "sms_test_budgets"
+    __table_args__ = (CheckConstraint("submissions BETWEEN 0 AND 2", name="sms_test_budgets_submissions_check"),)
+
+    account_sid = Column(String(34), primary_key=True)
+    submissions = Column(Integer, nullable=False)
+
+
 class NotificationPreference(Base):
     __tablename__ = "notification_preferences"
     __table_args__ = (UniqueConstraint("user_id", "channel", "alert_type", name="uq_notif_pref_user_chan_type"),)
 
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
-    channel = Column(String(24), nullable=False)  # push | sms | email
+    channel = Column(String(24), nullable=False)  # push | sms | email | telegram
     alert_type = Column(String(48), default="*", nullable=False)
     enabled = Column(Boolean, default=True, nullable=False)
     severity_minimum = Column(String(20), default="info", nullable=False)
@@ -560,21 +601,27 @@ class AlertEvent(Base):
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     farmer_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=False, index=True)
+    sensor_id = Column(Integer, ForeignKey("sensors.id", ondelete="SET NULL"), nullable=True, index=True)
     alert_type = Column(String(48), nullable=False)
-    severity = Column(String(20), nullable=False)  # info | warning | urgent | critical
+    severity = Column(String(20), nullable=False)  # info | warning | high | critical (urgent alias)
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=False)
+    recommended_action = Column(Text, default="", nullable=False)
     observed_value = Column(Float, nullable=True)
     threshold_value = Column(Float, nullable=True)
     unit = Column(String(24), default="%", nullable=False)
     prediction_horizon = Column(Integer, nullable=True)
     confidence = Column(Float, nullable=True)
-    source = Column(String(32), default="sensor_rule", nullable=False)  # sensor_rule | ml_prediction | weather_rule | manual
+    source = Column(String(32), default="sensor_rule", nullable=False)  # sensor_rule | ml_prediction | weather_rule | deterministic_telemetry_rule | manual
+    model_name = Column(String(64), default="", nullable=False)
     model_version = Column(String(64), default="", nullable=False)
     evidence_json = Column(JSONType, default=dict, nullable=False)
-    status = Column(String(24), default="active", nullable=False)  # active | acknowledged | resolved
+    status = Column(String(24), default="active", nullable=False)  # active | acknowledged | resolved | suppressed
+    suppression_reason = Column(Text, default="", nullable=False)
+    reopened_count = Column(Integer, default=0, nullable=False)
     deduplication_key = Column(String(160), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    last_evaluated_at = Column(DateTime(timezone=True), nullable=True)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     acknowledged_by = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
@@ -584,17 +631,25 @@ class NotificationJob(Base):
     __tablename__ = "notification_jobs"
 
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    alert_id = Column(Uuid(as_uuid=True), ForeignKey("alert_events.id", ondelete="CASCADE"), nullable=False, index=True)
+    alert_id = Column(Uuid(as_uuid=True), ForeignKey("alert_events.id", ondelete="CASCADE"), nullable=True, index=True)
+    field_id = Column(Integer, ForeignKey("fields.id", ondelete="CASCADE"), nullable=True, index=True)
+    event_type = Column(String(48), default="", server_default="", nullable=False)
+    subject = Column(Text, default="", server_default="", nullable=False)
     recipient_user_id = Column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
-    channel = Column(String(24), nullable=False)  # push | sms | email
+    channel = Column(String(24), nullable=False)  # push | sms | email | telegram
     destination = Column(Text, nullable=False)
     template_id = Column(String(64), default="", nullable=False)
     payload_json = Column(JSONType, default=dict, nullable=False)
     status = Column(String(24), default="queued", nullable=False)  # queued | processing | submitted | delivered | failed | retrying | cancelled | dead_letter
     attempt_count = Column(Integer, default=0, nullable=False)
     next_attempt_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    provider_name = Column(String(32), default="", server_default="", nullable=False)
     provider_message_id = Column(String(160), default="", nullable=False, index=True)
     provider_status = Column(String(48), default="", nullable=False)
+    submission_status = Column(String(32), default="queued", server_default="queued", nullable=False)
+    delivery_status = Column(String(32), default="pending", server_default="pending", nullable=False)
+    error_category = Column(String(48), default="", server_default="", nullable=False)
+    failover_reason = Column(Text, default="", server_default="", nullable=False)
     last_error = Column(Text, default="", nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
     sent_at = Column(DateTime(timezone=True), nullable=True)
@@ -603,6 +658,24 @@ class NotificationJob(Base):
     idempotency_key = Column(String(180), unique=True, nullable=False)
     locked_at = Column(DateTime(timezone=True), nullable=True)
     locked_by = Column(String(80), default="", nullable=False)
+
+
+class NotificationProviderAttempt(Base):
+    __tablename__ = "notification_provider_attempts"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    notification_job_id = Column(Uuid(as_uuid=True), ForeignKey("notification_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    logical_notification_id = Column(Uuid(as_uuid=True), nullable=False, index=True)
+    provider_name = Column(String(32), nullable=False)
+    provider_message_id = Column(String(160), default="", nullable=False)
+    attempt_number = Column(Integer, default=1, nullable=False)
+    submission_status = Column(String(32), default="", nullable=False)
+    delivery_status = Column(String(32), default="pending", nullable=False)
+    error_category = Column(String(48), default="", nullable=False)
+    error_details = Column(Text, default="", nullable=False)
+    failover_reason = Column(Text, default="", nullable=False)
+    attempt_timestamp = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    next_retry_timestamp = Column(DateTime(timezone=True), nullable=True)
 
 
 class NotificationDeliveryEvent(Base):
@@ -633,3 +706,23 @@ class NotificationAuditLog(Base):
     action = Column(String(64), nullable=False)
     details_json = Column(JSONType, default=dict, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def exclude_generated_operational_data(state):
+    """Exclude legacy seeded rows from ORM reads while retaining their provenance for review."""
+    if not state.is_select or state.execution_options.get("include_generated_data"):
+        return
+    state.statement = state.statement.options(
+        with_loader_criteria(SensorReading, lambda row: (
+            (~row.source.in_(("weather_backfill_128h", "synthetic", "demo")))
+            & (~func.coalesce(row.idempotency_key, "").like("seed15d-f%"))
+            & (~func.coalesce(row.idempotency_key, "").like("backfill128h-f%"))
+        ), include_aliases=True),
+        with_loader_criteria(WeatherRecord, lambda row: row.provider != "verdant_weather_sync", include_aliases=True),
+        with_loader_criteria(SoilAnalysis, lambda row: func.coalesce(row.lab_source, "") != "Verdant 128h Baseline", include_aliases=True),
+        with_loader_criteria(IrrigationEvent, lambda row: (
+            (~func.coalesce(row.notes, "").contains("[seed-15d]")) & (row.recorded_by != "motor_controller")
+        ), include_aliases=True),
+        with_loader_criteria(VisionDiagnosis, lambda row: row.provider != "efficientnet_b0_advisory", include_aliases=True),
+    )

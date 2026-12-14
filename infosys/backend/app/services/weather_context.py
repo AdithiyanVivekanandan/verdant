@@ -1,4 +1,4 @@
-"""Live field-specific Weather & Forecast context with explicit freshness and conservative fallback."""
+"""Live field-specific Weather & Forecast context with explicit freshness and missing data."""
 
 from __future__ import annotations
 
@@ -26,62 +26,42 @@ def get_live_weather_context(db: Session, field_id: int, *, now: Optional[dateti
         .order_by(desc(WeatherRecord.recorded_at))
         .first()
     )
-    latest_fc = None
-    try:
-        latest_fc = (
-            db.query(WeatherForecastSnapshot)
-            .filter(WeatherForecastSnapshot.field_id == field_id)
-            .order_by(desc(WeatherForecastSnapshot.fetched_at))
-            .first()
-        )
-    except Exception:
-        db.rollback()
-        latest_fc = None
+    latest_fc = (
+        db.query(WeatherForecastSnapshot)
+        .filter(WeatherForecastSnapshot.field_id == field_id, WeatherForecastSnapshot.forecast_horizon_hours == 24, WeatherForecastSnapshot.fetched_at <= now)
+        .order_by(desc(WeatherForecastSnapshot.fetched_at))
+        .first()
+    )
+    return weather_context_from_records(latest_w, latest_fc, now=now)
 
-    if latest_w is None:
-        return {
-            "available": False,
-            "freshness": "unavailable",
-            "age_hours": None,
-            "temperature_c": 26.0,
-            "humidity_pct": 60.0,
-            "wind_speed_ms": 2.0,
-            "rainfall_24h_mm": 0.0,
-            "rain_probability_pct": 0.0,
-            "provider": "conservative_fallback",
-            "limitation": "No field weather records available; using documented conservative dry-baseline fallback (26°C, 60% RH, 0mm rain).",
-        }
 
-    rec_at = _aware(latest_w.recorded_at)
+def weather_context_from_records(
+    latest_w: WeatherRecord | None, latest_fc: WeatherForecastSnapshot | None, *, now: datetime,
+) -> dict[str, Any]:
+    fetched_at = _aware(latest_fc.fetched_at) if latest_fc else None
+    fresh_forecast = fetched_at is not None and (now - fetched_at).total_seconds() <= 24 * 3600
+    rec_at = _aware(latest_w.recorded_at) if latest_w else None
     age_h = round((now - rec_at).total_seconds() / 3600.0, 2) if rec_at else None
-    freshness = "fresh" if (age_h is not None and age_h <= 6.0) else ("delayed" if (age_h is not None and age_h <= 24.0) else "stale")
-
-    rain_24h = float(latest_w.rainfall or 0.0)
-    rain_prob = float(latest_w.rainfall_probability or 0.0)
-    if latest_fc is not None:
-        fc_at = _aware(latest_fc.fetched_at)
-        fc_age_h = (now - fc_at).total_seconds() / 3600.0 if fc_at else 999.0
-        if fc_age_h <= 24.0 and latest_fc.expected_rain_mm is not None:
-            rain_24h = max(rain_24h, float(latest_fc.expected_rain_mm))
-        if fc_age_h <= 24.0 and latest_fc.rain_probability_pct is not None:
-            rain_prob = max(rain_prob, float(latest_fc.rain_probability_pct))
-
-    limitation = None
-    if freshness == "stale":
-        # Conservative: do not assume upcoming rain from stale observations
-        rain_24h = 0.0
-        limitation = f"Weather observation is {age_h:.1f}h old (stale); conservative 0mm rain credit applied."
-
+    freshness = ("unavailable" if age_h is None else "fresh" if 0 <= age_h <= 6
+                 else "delayed" if 6 < age_h <= 24 else "stale")
     return {
-        "available": True,
+        "available": latest_w is not None,
         "freshness": freshness,
         "age_hours": age_h,
-        "temperature_c": round(float(latest_w.temperature), 1),
-        "humidity_pct": round(float(latest_w.humidity), 1),
-        "wind_speed_ms": round(float(latest_w.wind_speed), 1),
-        "rainfall_24h_mm": round(rain_24h, 1),
-        "rain_probability_pct": round(rain_prob, 1),
-        "provider": latest_w.provider,
+        "temperature_c": latest_w.temperature if latest_w else None,
+        "humidity_pct": latest_w.humidity if latest_w else None,
+        "wind_speed_ms": latest_w.wind_speed if latest_w else None,
+        "rainfall_24h_mm": latest_fc.expected_rain_mm if fresh_forecast else None,
+        "rain_probability_pct": latest_fc.rain_probability_pct if fresh_forecast else None,
+        "provider": latest_w.provider if latest_w else None,
         "recorded_at": rec_at.isoformat() if rec_at else None,
-        "limitation": limitation,
+        "forecast_fetched_at": fetched_at.isoformat() if fresh_forecast else None,
+        "limitation": ("Current weather observations are missing or stale." if freshness in {"unavailable", "stale"}
+                       else "Recent rainfall forecast is unavailable." if not fresh_forecast else None),
     }
+
+
+def has_inference_weather(context: dict) -> bool:
+    return context["freshness"] in {"fresh", "delayed"} and all(
+        context[key] is not None for key in ("temperature_c", "humidity_pct", "wind_speed_ms", "rainfall_24h_mm")
+    )

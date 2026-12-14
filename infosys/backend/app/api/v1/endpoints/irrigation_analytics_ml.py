@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
-from datetime import date, datetime, time, timedelta, timezone
-from pathlib import Path
+import math
+from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as InputField
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -24,7 +23,9 @@ from app.models import (
     Profile,
     SensorReading,
 )
-from app.services.agronomy import compute_fao56_balance, crop_thresholds
+from app.api.v1.endpoints.dashboard_weather import build_field_summaries
+from app.services.irrigation_guidance import IRRIGATION_ZONE, field_water_balance
+from app.services.ml_alert_bridge import generate_and_persist_field_prediction, registered_inference_model
 from app.services.weather_context import get_live_weather_context
 
 guidance_router = APIRouter()
@@ -33,42 +34,22 @@ irrigation_router = APIRouter()
 ml_router = APIRouter()
 
 
-def _guidance_for_field(db: Session, f: Field) -> dict:
-    latest = db.query(SensorReading).filter(SensorReading.field_id == f.id).order_by(desc(SensorReading.recorded_at)).first()
-    thr = crop_thresholds(f.crop_type, f.soil_type, f.growth_stage)
-    low, high = thr["threshold_low"], thr["threshold_high"]
-    if latest is None:
-        return {
-            "field_id": f.id,
-            "field_name": f.field_name,
-            "action": "check_field",
-            "recommended_litres": 0,
-            "summary": "Record a soil moisture reading to receive irrigation guidance.",
-            "threshold_low": low,
-            "threshold_high": high,
-        }
-    bal = compute_fao56_balance(
-        current_moisture=latest.moisture_percentage,
-        threshold_low=low,
-        threshold_high=high,
-        area_acres=f.area_acres,
-        kc=thr["kc"],
-    )
-    action = "irrigate" if bal["recommended_litres"] > 0 else "hold"
+def _guidance_for_summary(summary: dict) -> dict:
+    bal, limitation = field_water_balance(summary)
+    litres = bal["recommended_litres"] if bal else None
     return {
-        "field_id": f.id,
-        "field_name": f.field_name,
-        "current_moisture": round(latest.moisture_percentage, 1),
-        "action": action,
-        "recommended_mm": bal["net_irrigation_mm"],
-        "recommended_litres": bal["recommended_litres"],
-        "et0_mm": bal["et0_mm"],
-        "threshold_low": low,
-        "threshold_high": high,
-        "summary": (
-            f"Apply ~{bal['recommended_litres']:.0f} L ({bal['net_irrigation_mm']} mm)."
-            if action == "irrigate"
-            else f"Moisture ({latest.moisture_percentage:.1f}%) is adequate; no irrigation needed."
+        "field_id": summary["id"],
+        "field_name": summary["field_name"],
+        "current_moisture": summary["latest_moisture"],
+        "action": "check_field" if bal is None else "irrigate" if litres else "hold",
+        "recommended_mm": bal["net_irrigation_mm"] if bal else None,
+        "recommended_litres": litres,
+        "et0_mm": bal["et0_mm"] if bal else None,
+        "threshold_low": summary["threshold_low"],
+        "threshold_high": summary["threshold_high"],
+        "summary": limitation or (
+            f"Estimated irrigation need: {litres:,.0f} L ({bal['net_irrigation_mm']} mm)."
+            if litres else "Recorded inputs indicate irrigation on hold."
         ),
     }
 
@@ -76,16 +57,15 @@ def _guidance_for_field(db: Session, f: Field) -> dict:
 @guidance_router.get("/")
 @guidance_router.get("", include_in_schema=False)
 def guidance_list(db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    fields = db.query(Field).filter(Field.user_id == current_user.id).all()
-    return [_guidance_for_field(db, f) for f in fields]
+    return [_guidance_for_summary(row) for row in build_field_summaries(db, current_user.id, include_irrigation_weather=True)]
 
 
 @guidance_router.get("/{field_id}")
 def guidance_field(field_id: int, db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    f = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
-    if not f:
+    rows = build_field_summaries(db, current_user.id, field_id, include_irrigation_weather=True)
+    if not rows:
         raise HTTPException(status_code=404, detail="Field not found")
-    return _guidance_for_field(db, f)
+    return _guidance_for_summary(rows[0])
 
 
 @analytics_router.get("/dashboard")
@@ -131,25 +111,42 @@ def water_usage(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_d
 
 
 @analytics_router.get("/water-usage/trends")
-def water_usage_trends(days: int = Query(14, ge=1, le=90), db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    events = (
-        db.query(IrrigationEvent)
-        .filter(IrrigationEvent.user_id == current_user.id, IrrigationEvent.start_time >= cutoff)
-        .all()
+def water_usage_trends(
+    days: int = Query(14, ge=1, le=90),
+    field_id: int | None = None,
+    db: Session = Depends(get_db),
+    current_user: Profile = Depends(get_current_user),
+):
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+    events = db.query(IrrigationEvent).join(Field, Field.id == IrrigationEvent.field_id).filter(
+        Field.user_id == current_user.id, IrrigationEvent.user_id == current_user.id,
+        IrrigationEvent.start_time.between(cutoff, now),
     )
+    if field_id is not None:
+        owned = db.query(Field.id).filter(Field.id == field_id, Field.user_id == current_user.id).first()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Field not found")
+        events = events.filter(IrrigationEvent.field_id == field_id)
     daily: dict[str, float] = {}
-    for e in events:
-        if e.water_volume_litres is not None and e.start_time:
-            d_key = e.start_time.strftime("%Y-%m-%d")
-            daily[d_key] = round(daily.get(d_key, 0.0) + e.water_volume_litres, 1)
-    return {"days": days, "series": [{"date": k, "litres": daily[k]} for k in sorted(daily.keys())]}
+    unknown: dict[str, int] = {}
+    for started, litres in events.with_entities(IrrigationEvent.start_time, IrrigationEvent.water_volume_litres).yield_per(500):
+        day = started.strftime("%Y-%m-%d")
+        if litres is None:
+            unknown[day] = unknown.get(day, 0) + 1
+        else:
+            daily[day] = daily.get(day, 0.0) + litres
+    return {
+        "days": days,
+        "series": [{"date": key, "litres": round(daily[key], 1)} for key in sorted(daily)],
+        "unmeasured": [{"date": key, "events": unknown[key]} for key in sorted(unknown)],
+    }
 
 
 @irrigation_router.get("/schedule/today")
 def today_schedule(db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
-    today = date.today()
-    fields = db.query(Field).filter(Field.user_id == current_user.id).all()
+    today = datetime.now(IRRIGATION_ZONE).date()
+    fields = build_field_summaries(db, current_user.id, include_irrigation_weather=True)
     existing = {
         s.field_id: s
         for s in db.query(IrrigationSchedule)
@@ -158,32 +155,42 @@ def today_schedule(db: Session = Depends(get_db), current_user: Profile = Depend
     }
     entries = []
     for f in fields:
-        sched = existing.get(f.id)
+        sched = existing.get(f["id"])
         if sched is None:
-            g = _guidance_for_field(db, f)
-            sched = IrrigationSchedule(
-                user_id=current_user.id,
-                field_id=f.id,
-                scheduled_date=today,
-                recommended_start_time=time(6, 30),
-                recommended_window_end=time(8, 30),
-                estimated_volume_litres=g.get("recommended_litres", 0.0),
-                estimated_depth_mm=g.get("recommended_mm", 0.0),
-                priority="high" if g.get("recommended_litres", 0.0) > 0 else "low",
-                reason=g["summary"],
-                status="pending",
-            )
-            db.add(sched)
+            g = _guidance_for_summary(f)
+            if g["action"] != "irrigate":
+                continue
+            if db.get_bind().dialect.name == "postgresql":
+                db.query(Field.id).filter(Field.id == f["id"]).with_for_update().one()
+            sched = db.query(IrrigationSchedule).filter_by(
+                user_id=current_user.id, field_id=f["id"], scheduled_date=today,
+            ).order_by(IrrigationSchedule.id.desc()).first()
+            if sched is None:
+                sched = IrrigationSchedule(
+                    user_id=current_user.id,
+                    field_id=f["id"],
+                    scheduled_date=today,
+                    recommended_start_time=time(6, 30),
+                    recommended_window_end=time(8, 30),
+                    estimated_volume_litres=g.get("recommended_litres", 0.0),
+                    estimated_depth_mm=g.get("recommended_mm", 0.0),
+                    priority="high" if g.get("recommended_litres", 0.0) > 0 else "low",
+                    reason=g["summary"],
+                    status="pending",
+                )
+                db.add(sched)
             db.commit()
             db.refresh(sched)
         entries.append({
             "id": sched.id,
             "field_id": sched.field_id,
-            "field_name": f.field_name,
-            "crop_type": f.crop_type,
+            "field_name": f["field_name"],
+            "crop_type": f["crop_type"],
             "scheduled_date": sched.scheduled_date.isoformat(),
             "estimated_volume_litres": sched.estimated_volume_litres,
             "estimated_depth_mm": sched.estimated_depth_mm,
+            "estimated_duration_minutes": sched.estimated_duration_minutes,
+            "recommended_start_time": sched.recommended_start_time.isoformat() if sched.recommended_start_time else None,
             "priority": sched.priority,
             "reason": sched.reason,
             "status": sched.status,
@@ -268,35 +275,29 @@ async def get_field_prediction(field_id: int, db: Session = Depends(get_db), cur
     f = db.query(Field).filter(Field.id == field_id, Field.user_id == current_user.id).first()
     if not f:
         raise HTTPException(status_code=404, detail="Field not found")
-    latest = db.query(SensorReading).filter(SensorReading.field_id == f.id).order_by(desc(SensorReading.recorded_at)).first()
-    curr = float(latest.moisture_percentage) if latest else 32.0
-    w_ctx = get_live_weather_context(db, f.id)
-    res = await ml_direct_predict(
-        MLPredictRequest(
-            current_moisture=curr,
-            crop_type=f.crop_type,
-            soil_type=f.soil_type,
-            growth_stage=f.growth_stage,
-            area_acres=f.area_acres,
-            temperature=w_ctx["temperature_c"],
-            humidity=w_ctx["humidity_pct"],
-            rainfall_24h=w_ctx["rainfall_24h_mm"],
-        ),
-        current_user=current_user,
-    )
-    res["weather_context"] = w_ctx
-    return res
+    prediction = await generate_and_persist_field_prediction(db, f)
+    weather = get_live_weather_context(db, f.id)
+    if prediction is None or prediction.status != "ok":
+        return {"status": "unavailable", "predicted_moisture": None, "weather_context": weather,
+                "reason": prediction.reason if prediction else "Fresh sensor and weather inputs and a supported crop are required."}
+    return {
+        "status": "ok", "field_id": f.id, "model_name": prediction.model_name,
+        "model_version": prediction.model_version, "current_moisture": prediction.current_moisture,
+        "predicted_moisture": prediction.predicted_moisture, "confidence": prediction.confidence,
+        "horizon_hours": prediction.horizon_hours, "moisture_trend_24h": prediction.moisture_trend,
+        "weather_context": weather, "evaluated_at": prediction.predicted_at,
+    }
 
 
 class MLPredictRequest(BaseModel):
-    current_moisture: float
-    crop_type: str = "Tomato"
-    soil_type: str = "Clay Loam"
-    growth_stage: str = "Vegetative"
-    area_acres: float = 1.0
-    temperature: float = 28.0
-    humidity: float = 60.0
-    rainfall_24h: float = 0.0
+    current_moisture: float = InputField(ge=0, le=100, allow_inf_nan=False)
+    crop_type: str = InputField(min_length=1)
+    soil_type: str = InputField(min_length=1)
+    growth_stage: str = InputField(min_length=1)
+    area_acres: float = InputField(gt=0, allow_inf_nan=False)
+    temperature: float = InputField(ge=-60, le=65, allow_inf_nan=False)
+    humidity: float = InputField(ge=0, le=100, allow_inf_nan=False)
+    rainfall_24h: float = InputField(ge=0, allow_inf_nan=False)
 
 
 @ml_router.get("/models/status")
@@ -314,15 +315,15 @@ async def ml_models_status(current_user: Profile = Depends(get_current_user)):
                 return {
                     "status": "validated" if d.get("service_ready") else "degraded",
                     "service_ready": bool(d.get("service_ready")),
-                    "model_name": active.get("model_name", "GradientBoosting"),
-                    "model_version": active.get("model_version", "2.0.0"),
+                    "model_name": active.get("model_name"),
+                    "model_version": active.get("model_version"),
                     "feature_schema_version": d.get("feature_schema_version"),
                     "feature_count": d.get("feature_count"),
                     "registered_runs_count": d.get("registered_runs_count", 0),
                 }
     except Exception:
         pass
-    return {"status": "unavailable", "service_ready": False, "model_name": "FAO56WaterBalance", "model_version": "1.0.0"}
+    return {"status": "unavailable", "service_ready": False, "model_name": None, "model_version": None}
 
 
 @ml_router.get("/benchmark")
@@ -342,83 +343,30 @@ async def ml_benchmark(current_user: Profile = Depends(get_current_user)):
 
 @ml_router.post("/predict")
 async def ml_direct_predict(payload: MLPredictRequest, current_user: Profile = Depends(get_current_user)):
-    if payload.current_moisture <= 0 or payload.current_moisture > 100:
-        raise HTTPException(status_code=400, detail="current_moisture must be between 0 and 100%")
-    # Try ml-irrigation service first
     try:
         async with httpx.AsyncClient(timeout=4) as client:
-            resp = await client.post(
+            response = await client.post(
                 f"{settings.ML_SERVICE_URL.rstrip('/')}/api/v1/irrigation/predict",
                 headers={"Authorization": f"Bearer {settings.ML_SERVICE_TOKEN}"},
-                json={
-                    "field_id": 1,
-                    "soil_moisture_pct": payload.current_moisture,
-                    "crop_type": payload.crop_type,
-                    "soil_type": payload.soil_type,
-                    "growth_stage": payload.growth_stage,
-                    "area_acres": payload.area_acres,
-                    "temp_c": payload.temperature,
-                    "humidity_pct": payload.humidity,
-                    "rain_forecast_24h_mm": payload.rainfall_24h,
-                },
+                json={"moisture_now": payload.current_moisture, "crop_type": payload.crop_type,
+                      "soil_type": payload.soil_type, "growth_stage": payload.growth_stage,
+                      "area_acres": payload.area_acres, "weather_temp_c": payload.temperature,
+                      "weather_humidity_pct": payload.humidity, "rain_forecast_24h_mm": payload.rainfall_24h},
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                raw_ml = data.get("raw_ml_prediction") or {}
-                pred_m = float(
-                    raw_ml.get("predicted_moisture_24h_pct")
-                    or data.get("predicted_moisture_24h")
-                    or payload.current_moisture
-                )
-                pred_m = round(pred_m, 1)
-                thr = crop_thresholds(payload.crop_type, payload.soil_type, payload.growth_stage)
-                wb = compute_fao56_balance(
-                    current_moisture=payload.current_moisture,
-                    threshold_low=thr["threshold_low"],
-                    threshold_high=thr["threshold_high"],
-                    area_acres=payload.area_acres,
-                    kc=thr["kc"],
-                    temp_c=payload.temperature,
-                    rainfall_mm=payload.rainfall_24h,
-                )
-                return {
-                    "model_name": data.get("model_name", "GradientBoosting"),
-                    "model_version": data.get("model_version", "2.0.0"),
-                    "current_moisture": payload.current_moisture,
-                    "predicted_moisture": pred_m,
-                    "moisture_trend_24h": round(pred_m - payload.current_moisture, 2),
-                    "horizon_hours": 24,
-                    "confidence": 0.86,
-                    "status": "irrigate" if wb["recommended_litres"] > 0 else "healthy",
-                    "water_balance": wb,
-                    "reason": f"Predicted 24h moisture from {data.get('model_name', 'GradientBoosting')} + FAO-56",
-                    "evaluated_at": datetime.now(timezone.utc).isoformat(),
-                }
-    except Exception:
-        pass
-
-    # Deterministic FAO-56 fallback if ml-irrigation service is unreachable
-    thr = crop_thresholds(payload.crop_type, payload.soil_type, payload.growth_stage)
-    wb = compute_fao56_balance(
-        current_moisture=payload.current_moisture,
-        threshold_low=thr["threshold_low"],
-        threshold_high=thr["threshold_high"],
-        area_acres=payload.area_acres,
-        kc=thr["kc"],
-        temp_c=payload.temperature,
-        rainfall_mm=payload.rainfall_24h,
-    )
-    pred_m = round(max(5.0, min(95.0, payload.current_moisture - wb["et0_mm"] * 0.6 + wb["effective_rain_mm"] * 0.4)), 2)
+        response.raise_for_status()
+        data = response.json()
+        meta = registered_inference_model(data, payload.crop_type)
+        if not meta:
+            raise HTTPException(status_code=422, detail="Serving model is unapproved or does not support this crop")
+        moisture = float(data["raw_ml_prediction"]["predicted_moisture_24h_pct"])
+        if not math.isfinite(moisture) or not 0 <= moisture <= 100:
+            raise ValueError("Invalid moisture")
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=503, detail="Approved ML forecast unavailable")
     return {
-        "model_name": "FAO56WaterBalance",
-        "model_version": "1.0.0",
-        "current_moisture": payload.current_moisture,
-        "predicted_moisture": pred_m,
-        "moisture_trend_24h": round(pred_m - payload.current_moisture, 2),
-        "horizon_hours": 24,
-        "confidence": 0.78,
-        "status": "irrigate" if wb["recommended_litres"] > 0 else "healthy",
-        "water_balance": wb,
-        "reason": "FAO-56 water balance model",
-        "evaluated_at": datetime.now(timezone.utc).isoformat(),
+        "status": "ok", "model_name": data["model_name"], "model_version": data["model_version"],
+        "current_moisture": payload.current_moisture, "predicted_moisture": moisture,
+        "moisture_trend_24h": round(moisture - payload.current_moisture, 2),
+        "horizon_hours": 24, "confidence": data.get("confidence"),
+        "evaluated_at": data["generated_at"],
     }

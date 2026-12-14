@@ -73,7 +73,7 @@ class Milestone2Tests(unittest.TestCase):
         payload = {
             "field_id": 1, "crop_type": "Tomato", "growth_stage": "Flowering",
             "soil_type": "loamy", "area_acres": 0.5, "moisture_now": 29.0,
-            "data_age_hours": 1.0, "weather_temp_c": 31.5, "weather_humidity_pct": 55.0,
+            "data_age_hours": 1.0, "daily_water_budget_litres": 10000.0, "weather_temp_c": 31.5, "weather_humidity_pct": 55.0,
             "rain_forecast_24h_mm": 0.0, "hours_since_irr": 36.0, "flow_rate_lpm": 100.0,
         }
         r_pred = client.post("/api/v1/irrigation/predict", json=payload, headers=headers)

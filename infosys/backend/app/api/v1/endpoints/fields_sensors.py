@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import logging
 import secrets
 from typing import Optional
 
@@ -350,10 +351,13 @@ def _create_reading_impl(payload: ReadingCreate, source: str, db: Session, curre
     )
     try:
         from app.services.alert_engine import evaluate_field_alerts
-        from app.services.notification_orchestrator import route_alert_to_jobs
-        evaluate_field_alerts(db, f, on_alert_created=route_alert_to_jobs)
+        from app.services.notification_orchestrator import route_alert_resolution_to_jobs, route_alert_to_jobs
+        evaluate_field_alerts(
+            db, f, on_alert_created=route_alert_to_jobs, on_alert_resolved=route_alert_resolution_to_jobs,
+        )
     except Exception:
-        pass
+        db.rollback()
+        logging.getLogger(__name__).exception("Alert routing failed after recording field telemetry")
     return _serialize_reading(r, field_name=f.field_name)
 
 
