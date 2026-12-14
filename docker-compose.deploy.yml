@@ -1,0 +1,64 @@
+services:
+  ml-irrigation:
+    image: "${VERDANT_IMAGE_PREFIX:?required}-ml:${VERDANT_IMAGE_TAG:?required}"
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      ML_SERVICE_PORT: "8005"
+      ML_PREDICTION_DB_PATH: /var/lib/verdant-ml/predictions.db
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:?required}"
+    volumes:
+      - ml_predictions:/var/lib/verdant-ml
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import json, sys, urllib.request; sys.exit(not json.load(urllib.request.urlopen('http://127.0.0.1:8005/health'))['model_loaded'])"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  api:
+    image: "${VERDANT_IMAGE_PREFIX:?required}-api:${VERDANT_IMAGE_TAG:?required}"
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: production
+      ENABLE_DEMO_LOGIN: "false"
+      DATABASE_URL: "${DATABASE_URL:?required}"
+      SUPABASE_URL: "${SUPABASE_URL:?required}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY:?required}"
+      CORS_ORIGINS: "${CORS_ORIGINS:?required}"
+      APP_BASE_URL: "${APP_BASE_URL:?required}"
+      NOTIFICATION_WORKER_ENABLED: "${NOTIFICATION_WORKER_ENABLED:-false}"
+      ML_SERVICE_URL: http://ml-irrigation:8005
+      ML_SERVICE_TOKEN: "${ML_SERVICE_TOKEN:?required}"
+    depends_on:
+      ml-irrigation:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/api/v1/health/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    image: "${VERDANT_IMAGE_PREFIX:?required}-web:${VERDANT_IMAGE_TAG:?required}"
+    restart: unless-stopped
+    environment:
+      VERDANT_API_URL: http://api:8004
+    ports:
+      - "127.0.0.1:${VERDANT_WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  ml_predictions:

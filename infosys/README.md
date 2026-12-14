@@ -330,3 +330,11 @@ The database is seeded with a demo farmer profile. Supabase Auth handles authent
 - No real IoT/MQTT ingestion yet; sensor readings are entered manually (layer designed for future feeds).
 - Predictive irrigation scheduling is a planned future phase (no ML model claims made).
 - PWA icons use SVG placeholders; replace with PNG for production.
+
+## Supervisor email notifications
+
+FastAPI queues critical field alerts, sensor failures, material irrigation schedule changes, resolutions, and scheduled reports. Supervisors receive email for active field assignments after opting in under **Settings → Email alerts for assigned fields**. The account email is used as the destination. Daily summaries and weekly reports are individually opt-in and run at 6:00 AM daily and 7:00 AM Monday in the supervisor's report time zone. The weekly report link requires sign-in and checks assignment access before returning a CSV.
+
+Set the existing `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_WEBHOOK_SECRET` in the backend deployment environment. Set `APP_BASE_URL` to Verdant's public frontend origin so dashboard and report links work from email. Resend is the default primary provider and the FastAPI startup applies [migration 013](backend/app/db/migrations/013_supervisor_email.sql). Keep `NOTIFICATION_WORKER_ENABLED=true` on a running API instance.
+
+Register `POST /api/v1/webhooks/resend/events` at the public API origin in Resend. Subscribe to `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, and `email.suppressed`. A provider acceptance is recorded as submitted. A signed delivery event marks the job delivered. [Resend webhook documentation](https://resend.com/docs/webhooks/introduction)

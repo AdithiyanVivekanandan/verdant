@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#184E3B">
+  <title>Verdant</title>
+  <link rel="icon" href="/favicon.svg">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; background: #f5f5f2; color: #252b29; font: 1rem/1.5 system-ui, sans-serif; }
+    main { width: min(100%, 26rem); text-align: center; overflow-wrap: anywhere; }
+    img { width: 64px; height: 64px; }
+    h1 { font-size: 1.5rem; }
+    button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 8px; font: inherit; color: white; background: #294f40; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icon-192.png" alt="Verdant">
+    <h1 id="title">You are offline</h1>
+    <p id="message">Reconnect to see your fields and the latest irrigation advice.</p>
+    <button id="retry" type="button">Try again</button>
+  </main>
+  <script>
+    const copy = {
+      hi: ["इंटरनेट कनेक्शन नहीं है", "अपने खेत और सिंचाई की ताज़ा सलाह देखने के लिए इंटरनेट से जुड़ें।", "फिर कोशिश करें"],
+      kn: ["ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ", "ನಿಮ್ಮ ಹೊಲಗಳು ಮತ್ತು ಇತ್ತೀಚಿನ ನೀರಾವರಿ ಸಲಹೆಯನ್ನು ನೋಡಲು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.", "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ"],
+    };
+    let language;
+    try { language = localStorage.getItem("verdant_lang"); } catch {}
+    const labels = copy[language];
+    const retry = document.getElementById("retry");
+    if (Array.isArray(labels)) {
+      document.documentElement.lang = language;
+      document.getElementById("title").textContent = labels[0];
+      document.getElementById("message").textContent = labels[1];
+      retry.textContent = labels[2];
+    }
+    retry.addEventListener("click", () => location.pathname === "/offline.html" ? location.assign("/") : location.reload());
+  </script>
+</body>
+</html>

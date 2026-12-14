@@ -1,121 +1,79 @@
-import type { Language } from "@/lib/i18n"
-import { createBrowserSupabaseClient } from "@/lib/supabase/client"
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
-
-let supabase: any = null
-let language: Language = "en"
-
-export function setSupabaseClient(client: any) {
-  supabase = client
-}
-export function setLanguage(lang: Language) {
-  language = lang
-}
-
-async function getSupabaseClient() {
-  if (!supabase && typeof window !== "undefined") {
-    supabase = createBrowserSupabaseClient()
-  }
-  return supabase
-}
-
-export async function getToken(): Promise<string | null> {
-  try {
-    const client = await getSupabaseClient()
-    if (!client) return null
-    const { data } = await client.auth.getSession()
-    const session = data?.session
-    if (!session) {
-      // If no session cached, try a refresh if refresh token exists in cookies
-      const { data: refreshData } = await client.auth.refreshSession().catch(() => ({ data: { session: null } }))
-      return refreshData?.session?.access_token ?? null
-    }
-
-    // If access token is about to expire within 30 seconds, refresh proactively
-    if (session.expires_at && session.expires_at * 1000 < Date.now() + 30000) {
-      const { data: refreshed } = await client.auth.refreshSession().catch(() => ({ data: { session: null } }))
-      return refreshed?.session?.access_token ?? session.access_token
-    }
-
-    return session.access_token ?? null
-  } catch {
-    return null
+export class ApiError extends Error {
+  status: number
+  detail: unknown
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message)
+    this.status = status
+    this.detail = detail
   }
 }
 
-async function request(path: string, opts: RequestInit = {}): Promise<Response> {
-  let token = await getToken()
+const TOKEN_KEY = "verdant_token"
 
-  const buildHeaders = (t: string | null) => {
-    const h: Record<string, string> = {
-      "Content-Type": "application/json",
-      "Accept-Language": language,
-      ...(opts.headers as Record<string, string> || {}),
-    }
-    if (t) {
-      h["Authorization"] = `Bearer ${t}`
-    }
-    return h
-  }
-
-  let res = await fetch(`${API_BASE}${path}`, {
-    ...opts,
-    headers: buildHeaders(token),
-  })
-
-  // If unauthorized and running in browser, attempt one token refresh and retry
-  if (res.status === 401 && typeof window !== "undefined") {
-    try {
-      const client = await getSupabaseClient()
-      if (client) {
-        const { data: refreshData } = await client.auth.refreshSession().catch(() => ({ data: { session: null } }))
-        const newToken = refreshData?.session?.access_token
-        if (newToken) {
-          res = await fetch(`${API_BASE}${path}`, {
-            ...opts,
-            headers: buildHeaders(newToken),
-          })
-        }
-      }
-    } catch {
-      // Proceed with original 401 response
-    }
-  }
-
-  return res
+export function getAuthToken(): string | null {
+  if (typeof window === "undefined") return null
+  return localStorage.getItem(TOKEN_KEY)
 }
 
-export async function apiJson<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
-  const res = await request(path, opts)
-  let body: any = null
-  const ct = res.headers.get("content-type") || ""
-  if (ct.includes("application/json")) {
-    body = await res.json()
+export function setAuthToken(token: string | null) {
+  if (typeof window === "undefined") return
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token)
   } else {
-    body = await res.text()
+    localStorage.removeItem(TOKEN_KEY)
   }
+}
+
+export function authReturnPath(path: string | null): string | null {
+  return path && /^(?:\/alerts|\/supervisor)(?:\?|$)/.test(path) ? path : null
+}
+
+async function request<T>(
+  path: string,
+  opts: RequestInit & { skipAuth?: boolean } = {}
+): Promise<T> {
+  const { skipAuth, headers: extraHeaders, ...rest } = opts
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((extraHeaders as Record<string, string>) || {}),
+  }
+  if (!skipAuth) {
+    const token = getAuthToken()
+    if (token) headers["Authorization"] = `Bearer ${token}`
+  }
+
+  const res = await fetch(path, { ...rest, headers })
+  const ct = res.headers.get("content-type") || ""
+  const body = ct.includes("application/json") ? await res.json().catch(() => null) : await res.text().catch(() => "")
+
   if (!res.ok) {
-    let msg = body && body.detail ? body.detail : body
-    // Prevent displaying technical authorization errors directly to users
-    if (res.status === 401) {
-      msg = "Your session has expired. Please sign in again."
+    if (res.status === 401 && !skipAuth && typeof window !== "undefined") {
+      setAuthToken(null)
+      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/auth")) {
+        const next = authReturnPath(window.location.pathname + window.location.search)
+        window.location.href = next ? `/login?next=${encodeURIComponent(next)}` : "/login"
+      }
     }
-    const err: any = new Error(typeof msg === "string" ? msg : JSON.stringify(msg))
-    err.status = res.status
-    err.body = body
-    throw err
+    const msg =
+      body && typeof body === "object" && "detail" in body
+        ? String((body as any).detail)
+        : typeof body === "string" && body
+          ? body
+          : `Request failed (${res.status})`
+    throw new ApiError(res.status, msg, body)
   }
   return body as T
 }
 
 export const api = {
-  get: <T = any>(path: string, opts?: RequestInit) => apiJson<T>(path, { ...opts, method: "GET" }),
-  post: <T = any>(path: string, body?: any, opts?: RequestInit) =>
-    apiJson<T>(path, { ...opts, method: "POST", body: body ? JSON.stringify(body) : undefined }),
-  put: <T = any>(path: string, body?: any, opts?: RequestInit) =>
-    apiJson<T>(path, { ...opts, method: "PUT", body: body ? JSON.stringify(body) : undefined }),
-  patch: <T = any>(path: string, body?: any, opts?: RequestInit) =>
-    apiJson<T>(path, { ...opts, method: "PATCH", body: body ? JSON.stringify(body) : undefined }),
-  del: <T = any>(path: string, opts?: RequestInit) => apiJson<T>(path, { ...opts, method: "DELETE" }),
+  get: <T>(path: string, opts?: RequestInit & { skipAuth?: boolean }) =>
+    request<T>(path, { ...opts, method: "GET" }),
+  post: <T>(path: string, data?: unknown, opts?: RequestInit & { skipAuth?: boolean }) =>
+    request<T>(path, { ...opts, method: "POST", body: data !== undefined ? JSON.stringify(data) : undefined }),
+  put: <T>(path: string, data?: unknown, opts?: RequestInit & { skipAuth?: boolean }) =>
+    request<T>(path, { ...opts, method: "PUT", body: data !== undefined ? JSON.stringify(data) : undefined }),
+  patch: <T>(path: string, data?: unknown, opts?: RequestInit & { skipAuth?: boolean }) =>
+    request<T>(path, { ...opts, method: "PATCH", body: data !== undefined ? JSON.stringify(data) : undefined }),
+  del: <T>(path: string, opts?: RequestInit & { skipAuth?: boolean }) =>
+    request<T>(path, { ...opts, method: "DELETE" }),
 }

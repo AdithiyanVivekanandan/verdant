@@ -11,6 +11,7 @@ Combines:
 """
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
@@ -105,7 +106,7 @@ def _load_trained_model() -> dict[str, Any] | None:
         from torchvision import transforms
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        ckpt = torch.load(MODEL_PATH, map_location=device, weights_only=False)
+        ckpt = torch.load(MODEL_PATH, map_location=device, weights_only=True)
         arch = ckpt["arch"]
         class_names = ckpt["class_names"]
         class_meta = ckpt["class_meta"]
@@ -179,16 +180,18 @@ def _predict_neural(rgb_img: Image.Image, crop_hint: str) -> list[dict[str, Any]
     return out
 
 
-def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: str = "") -> dict[str, Any]:
-    p = Path(image_path)
-    if not p.exists():
+def analyze_image(image_path: str | bytes, sanitized_out: str | None = None, crop_hint: str = "") -> dict[str, Any]:
+    source = io.BytesIO(image_path) if isinstance(image_path, bytes) else Path(image_path)
+    if isinstance(source, Path) and not source.exists():
         return {"error": "image file missing"}
 
     try:
-        with Image.open(p) as raw_img:
+        with Image.open(source) as raw_img:
             img_format = (raw_img.format or "").upper()
             if img_format not in {"JPEG", "PNG", "WEBP"}:
                 return {"error": f"unsupported image format: {img_format or 'unknown'}"}
+            if raw_img.width * raw_img.height > 25_000_000:
+                return {"error": "Image exceeds 25 megapixels"}
             rgb_img = ImageOps.exif_transpose(raw_img).convert("RGB")
     except Exception as exc:
         return {"error": f"invalid or corrupted image: {exc}"}
@@ -276,6 +279,8 @@ def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: 
         "confidence": 0.0,
         "severity": "unknown",
         "insufficient_evidence": True,
+        "assessment_source": None,
+        "model_evaluated": False,
         "advisory_summary": "",
         "telemetry": {
             "healthy_green_ratio": round(healthy_green, 3),
@@ -314,7 +319,11 @@ def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: 
         return result
 
     # Run trained 22-class EfficientNet-B0 classifier (if checkpoint exists)
-    neural_preds = _predict_neural(rgb_img, crop_hint)
+    bundle = _load_trained_model()
+    supported_crops = {entry["crop"].strip().lower() for entry in bundle["class_meta"].values()} if bundle else set()
+    hint = crop_hint.strip().lower()
+    neural_preds = _predict_neural(rgb_img, crop_hint) if bundle and (not hint or hint in supported_crops) else []
+    result["model_evaluated"] = bool(neural_preds)
     has_localized_damage = (
         hole_ratio >= 0.004
         or necrotic_brown >= 0.020
@@ -343,6 +352,7 @@ def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: 
                 "confidence": round(top["prob"], 2),
                 "severity": sev if sev != "low" else "moderate",
                 "insufficient_evidence": False,
+                "assessment_source": "efficientnet_b0",
                 "advisory_summary": _advisory_for_label(top["canon"]),
             })
             return result
@@ -364,6 +374,7 @@ def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: 
                 "confidence": round(top["prob"], 2),
                 "severity": "low",
                 "insufficient_evidence": False,
+                "assessment_source": "efficientnet_b0",
                 "advisory_summary": _advisory_for_label(top["canon"]),
             })
             return result
@@ -452,6 +463,7 @@ def analyze_image(image_path: str, sanitized_out: str | None = None, crop_hint: 
         "confidence": round(top_conf, 2),
         "severity": top_sev,
         "insufficient_evidence": False,
+        "assessment_source": "leaf_morphology",
         "advisory_summary": top_adv,
     })
     return result

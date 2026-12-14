@@ -139,7 +139,7 @@ def resolve_crop_stage(crop: str, stage: str, soil_type: str = "loamy") -> dict[
     }
 
 
-def build_feature_vector(payload: dict[str, Any]) -> np.ndarray:
+def build_feature_vector(payload: dict[str, Any], *, impute_missing: bool = False) -> np.ndarray:
     """Build exact 1D numpy float32 feature array matching FEATURE_COLUMNS."""
     crop_meta = resolve_crop_stage(
         str(payload.get("crop_type", "tomato")),
@@ -158,27 +158,33 @@ def build_feature_vector(payload: dict[str, Any]) -> np.ndarray:
     hour = float(payload.get("hour_of_day", 9.0))
     doy = float(payload.get("day_of_year", 200.0))
 
+    def history_value(key: str, legacy_default: float) -> float:
+        value = payload.get(key)
+        if value is None:
+            return float("nan") if impute_missing else legacy_default
+        return float(value)
+
     vals = [
         m_now,
         norm_m,
-        float(payload.get("delta_1h", 0.0)),
-        float(payload.get("delta_3h", 0.0)),
-        float(payload.get("delta_6h", 0.0)),
-        float(payload.get("delta_12h", 0.0)),
-        float(payload.get("delta_24h", 0.0)),
-        float(payload.get("std_6h", 0.01)),
-        float(payload.get("mean_24h_rel", 0.0)),
+        history_value("delta_1h", 0.0),
+        history_value("delta_3h", 0.0),
+        history_value("delta_6h", 0.0),
+        history_value("delta_12h", 0.0),
+        history_value("delta_24h", 0.0),
+        history_value("std_6h", 0.01),
+        history_value("mean_24h_rel", 0.0),
         max(0.0, fc - m_now),
         temp,
         hum,
         vpd,
-        float(payload.get("rain_past_24h_mm", 0.0)),
-        float(payload.get("rain_past_72h_mm", 0.0)),
-        float(payload.get("rain_forecast_6h_mm", 0.0)),
+        history_value("rain_past_24h_mm", 0.0),
+        history_value("rain_past_72h_mm", 0.0),
+        history_value("rain_forecast_6h_mm", 0.0),
         float(payload.get("rain_forecast_24h_mm", 0.0)),
-        float(payload.get("rain_forecast_48h_mm", 0.0)),
+        history_value("rain_forecast_48h_mm", 0.0),
         et0,
-        float(payload.get("temp_mean_24h_c", temp)),
+        history_value("temp_mean_24h_c", temp),
         float(crop_meta["crop_code"]),
         float(crop_meta["growth_stage_code"]),
         float(crop_meta["soil_type_code"]),
@@ -186,10 +192,10 @@ def build_feature_vector(payload: dict[str, Any]) -> np.ndarray:
         float(crop_meta["root_depth_m"]),
         pwp,
         fc,
-        float(payload.get("irr_min_past_1h", 0.0)),
-        float(payload.get("irr_min_past_4h", 0.0)),
-        float(payload.get("irr_min_past_24h", 0.0)),
-        float(payload.get("hours_since_irr", 24.0)),
+        history_value("irr_min_past_1h", 0.0),
+        history_value("irr_min_past_4h", 0.0),
+        history_value("irr_min_past_24h", 0.0),
+        history_value("hours_since_irr", 24.0),
         math.sin(2.0 * math.pi * hour / 24.0),
         math.cos(2.0 * math.pi * hour / 24.0),
         math.sin(2.0 * math.pi * doy / 365.0),

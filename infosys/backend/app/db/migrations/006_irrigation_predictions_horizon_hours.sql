@@ -1,0 +1,1 @@
+ALTER TABLE irrigation_predictions ADD COLUMN IF NOT EXISTS horizon_hours INTEGER NOT NULL DEFAULT 24;

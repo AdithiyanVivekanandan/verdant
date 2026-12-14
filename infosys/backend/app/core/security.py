@@ -1,12 +1,15 @@
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from __future__ import annotations
+
 import base64
+from datetime import datetime, timezone
+from typing import Optional
+
 import httpx
-from jose import jwt
+from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey, SECP256R1
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from cryptography.hazmat.backends import default_backend
+from jose import jwt
 
 from app.core.config import settings
 
@@ -40,56 +43,46 @@ async def fetch_jwks() -> dict:
         return _jwks_cache
 
 
-def _public_key_pem(jwks: dict, kid: str) -> Optional[tuple]:
-    """Return (pem, algorithm) for the JWK matching kid, supporting RSA and EC keys."""
+def _public_key_pem(jwks: dict, kid: str) -> Optional[tuple[str, str]]:
     keys = jwks.get("keys", []) if isinstance(jwks, dict) else []
     key = next((k for k in keys if k.get("kid") == kid), None)
     if not key:
         return None
     kty = key.get("kty")
     if kty == "RSA":
-        n = _b64url_decode_uint(key["n"])
-        e = _b64url_decode_uint(key["e"])
-        numbers = RSAPublicNumbers(e, n)
-        public_key = numbers.public_key(default_backend())
-        pem = public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+        numbers = RSAPublicNumbers(_b64url_decode_uint(key["e"]), _b64url_decode_uint(key["n"]))
+        pem = numbers.public_key(default_backend()).public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
         return (pem, "RS256")
-    if kty == "EC":
-        crv = key.get("crv")
-        x = _b64url_decode_bytes(key["x"])
-        y = _b64url_decode_bytes(key["y"])
-        if crv == "P-256":
-            curve = SECP256R1()
-            alg = "ES256"
-        else:
-            return None
-        encoded = b"\x04" + x + y
-        public_key = EllipticCurvePublicKey.from_encoded_point(curve, encoded)
-        pem = public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
-        return (pem, alg)
+    if kty == "EC" and key.get("crv") == "P-256":
+        encoded = b"\x04" + _b64url_decode_bytes(key["x"]) + _b64url_decode_bytes(key["y"])
+        pub = EllipticCurvePublicKey.from_encoded_point(SECP256R1(), encoded)
+        pem = pub.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+        return (pem, "ES256")
     return None
 
 
 async def verify_supabase_jwt(token: str) -> Optional[dict]:
-    """Verify a Supabase access token using the project's JWKS.
-
-    Supabase may sign access tokens with RS256 (RSA) or ES256 (Elliptic Curve);
-    the public keys are published at /auth/v1/.well-known/jwks.json. This fetches
-    the current JWKS and verifies the signature with the key matching the token's
-    `kid`, using the algorithm declared by that key.
-    """
     try:
         unverified = jwt.get_unverified_header(token)
+        alg = unverified.get("alg", "")
+        if alg == "HS256" and settings.SUPABASE_JWT_SECRET:
+            return jwt.decode(
+                token,
+                settings.SUPABASE_JWT_SECRET,
+                algorithms=["HS256"],
+                audience="authenticated",
+                options={"verify_signature": True, "verify_aud": True, "verify_iss": False},
+            )
         kid = unverified.get("kid")
         if not kid:
             return None
         jwks = await fetch_jwks()
-        result = _public_key_pem(jwks, kid)
-        if result is None:
+        res = _public_key_pem(jwks, kid)
+        if not res:
             return None
-        pem, algorithm = result
+        pem, algorithm = res
         issuer = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1"
-        data = jwt.decode(
+        return jwt.decode(
             token,
             pem,
             algorithms=[algorithm],
@@ -97,14 +90,10 @@ async def verify_supabase_jwt(token: str) -> Optional[dict]:
             issuer=issuer,
             options={"verify_signature": True, "verify_aud": True, "verify_iss": True},
         )
-        return data
     except Exception:
         return None
 
 
 async def extract_user_id(token: str) -> Optional[str]:
-    """Extract the Supabase user ID (sub) from a verified JWT."""
     payload = await verify_supabase_jwt(token)
-    if payload is None:
-        return None
-    return payload.get("sub")
+    return payload.get("sub") if payload else None

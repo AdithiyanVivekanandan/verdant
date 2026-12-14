@@ -1,59 +1,83 @@
-from fastapi import FastAPI, Request
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.api.v1.api import api_router
-from app.core.rate_limit import RateLimitMiddleware
+from app.api.deps import get_current_user
+from app.models import Profile
+from app.api.v1.endpoints.notifications import compute_notification_health
+from app.core.config import settings
+from app.core.database import Base, engine, get_db
+from app.db.migrate import run_migrations
+from app.services.notification_scheduler import notification_scheduler_loop
+from app.services.notification_worker import notification_worker_loop
+from app.services.timescale import timescale_health
 
-app = FastAPI(title=settings.APP_NAME, version="1.0.0")
-
-
-@app.exception_handler(SQLAlchemyError)
-async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
-    # Never leak raw database errors to the client.
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Database error"},
-    )
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception):
-    # Avoid exposing internals in production.
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
-    )
+Base.metadata.create_all(bind=engine, checkfirst=True)
+run_migrations(engine)
 
 
-# Rate limiting: tighter on auth endpoints, general limit elsewhere.
-app.add_middleware(
-    RateLimitMiddleware,
-    limit=120,
-    window_seconds=60,
-    path_limits={
-        "/api/v1/auth/profile": (10, 60),
-        "/api/v1/auth/logout": (10, 60),
-        "/api/v1/sensors/": (30, 60),
-        "/api/v1/fields/": (30, 60),
-    },
-)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = asyncio.Event()
+    tasks = []
+    if settings.NOTIFICATION_WORKER_ENABLED:
+        tasks = [asyncio.create_task(loop(stop_event)) for loop in (notification_worker_loop, notification_scheduler_loop)]
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if tasks:
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks), timeout=3.0)
+            except asyncio.TimeoutError:
+                pass
+
+
+app = FastAPI(title=settings.APP_NAME, version="2.0.0", lifespan=lifespan)
 
 cors_origins = settings.cors_origin_list
-allow_credentials = "*" not in cors_origins
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=allow_credentials,
+    allow_credentials="*" not in cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(api_router, prefix="/api/v1")
 
+
 @app.get("/health")
 def health():
     return {"status": "ok", "app": settings.APP_NAME}
+
+
+@app.get("/api/v1/health/ready")
+def readiness(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as error:
+        raise HTTPException(status_code=503, detail="Database unavailable") from error
+    return {"status": "ready"}
+
+
+@app.get("/metrics")
+def metrics():
+    return {"app": settings.APP_NAME, "status": "ok"}
+
+
+@app.get("/api/v1/health/detailed")
+def health_detailed(db: Session = Depends(get_db), current_user: Profile = Depends(get_current_user)):
+    return {
+        "status": "ok",
+        "app": settings.APP_NAME,
+        "timescaledb": timescale_health(),
+        "notifications": (compute_notification_health(db) if current_user.role in {"admin", "supervisor"}
+                          else {"worker_enabled": settings.NOTIFICATION_WORKER_ENABLED}),
+    }

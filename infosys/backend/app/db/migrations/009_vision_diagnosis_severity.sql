@@ -1,0 +1,1 @@
+ALTER TABLE vision_diagnoses ADD COLUMN IF NOT EXISTS severity VARCHAR(24) NOT NULL DEFAULT 'unknown';

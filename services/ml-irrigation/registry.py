@@ -21,6 +21,7 @@ class ModelRegistry:
         self._init_db()
 
     def _init_db(self) -> None:
+        # Cold Compose images ship the JSON registry because the local database is gitignored.
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS model_runs (
@@ -105,6 +106,8 @@ class ModelRegistry:
             d["metrics"] = json.loads(d.pop("metrics_json"))
             d["params"] = json.loads(d.pop("params_json"))
             out.append(d)
+        if not out and self.json_path.is_file():
+            return json.loads(self.json_path.read_text())["models"]
         return out
 
     def export_snapshot(self) -> None:

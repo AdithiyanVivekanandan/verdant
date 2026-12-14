@@ -56,6 +56,46 @@ ARTIFACTS_DIR = BASE_DIR / "artifacts"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _log_mlflow_run(
+    *,
+    run_name: str,
+    task: str,
+    model_name: str,
+    model_version: str,
+    dataset_hash: str,
+    params: dict[str, Any],
+    metrics: dict[str, Any],
+    artifact_path: str | None = None,
+    promoted: bool = False,
+) -> str | None:
+    try:
+        import mlflow
+        mlflow_db = BASE_DIR / "registry" / "mlflow.db"
+        mlflow_db.parent.mkdir(parents=True, exist_ok=True)
+        mlflow.set_tracking_uri(f"sqlite:///{mlflow_db}")
+        mlflow.set_experiment("verdant-m2-irrigation")
+        with mlflow.start_run(run_name=run_name) as run:
+            mlflow.log_params({
+                "task": task,
+                "model_name": model_name,
+                "model_version": model_version,
+                "dataset_hash": dataset_hash,
+                "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                "feature_count": len(FEATURE_COLUMNS),
+                **{k: v for k, v in params.items() if isinstance(v, (str, int, float, bool))},
+            })
+            numeric_metrics = {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+            if numeric_metrics:
+                mlflow.log_metrics(numeric_metrics)
+            mlflow.set_tag("promoted", str(promoted).lower())
+            mlflow.set_tag("task", task)
+            if artifact_path and Path(artifact_path).exists():
+                mlflow.log_artifact(artifact_path)
+            return run.info.run_id
+    except Exception:
+        return None
+
+
 class SequenceRegressor(nn.Module):
     def __init__(self, cell_type: str, input_dim: int, hidden_dim: int = 48) -> None:
         super().__init__()
@@ -200,7 +240,11 @@ def main() -> int:
     inf_fao = ((time.perf_counter() - t0) * 1000.0) / len(test_df)
     benchmarks.append(metric_row("FAO56WaterBalance", "physics_baseline", y_te_m, pred_fao_m, y_te_i, pred_fao_i, 0.0, inf_fao, 0.0))
 
-    # 4..7 Sklearn Tabular Models
+    # 4..7 Sklearn Tabular Models (moisture trained on residual delta m_24h - m_now)
+    y_tr_delta = y_tr_m - train_df["moisture_now"].to_numpy(dtype=np.float32)
+    te_m_now = test_df["moisture_now"].to_numpy(dtype=np.float32)
+    pers_row = benchmarks[0]
+
     candidates = [
         ("RidgeLinear", "linear_baseline", lambda: Pipeline([("imp", SimpleImputer()), ("sc", StandardScaler()), ("m", Ridge(alpha=2.0))])),
         ("RandomForest", "tabular_ensemble", lambda: Pipeline([("imp", SimpleImputer()), ("m", RandomForestRegressor(n_estimators=120, max_depth=12, min_samples_leaf=5, n_jobs=-1, random_state=42))])),
@@ -209,36 +253,62 @@ def main() -> int:
     ]
 
     trained_tabular: dict[str, tuple[Any, Any]] = {}
+    mlflow_runs: dict[str, str | None] = {}
     for name, family, ctor in candidates:
         m_moist = ctor()
         m_irr = ctor()
         t0 = time.perf_counter()
-        m_moist.fit(X_tr, y_tr_m)
+        m_moist.fit(X_tr, y_tr_delta)
         m_irr.fit(X_tr, y_tr_i)
         train_s = time.perf_counter() - t0
 
         t1 = time.perf_counter()
-        p_m = m_moist.predict(X_te)
+        p_m = np.clip(te_m_now + m_moist.predict(X_te), 0.0, 100.0)
         p_i = np.clip(m_irr.predict(X_te), 0.0, 45.0)
         inf_ms = ((time.perf_counter() - t1) * 1000.0) / len(X_te)
 
         art_path = ARTIFACTS_DIR / f"{name.lower()}_bundle.joblib"
-        joblib.dump({"moisture": m_moist, "irrigation": m_irr, "features": FEATURE_COLUMNS, "schema": FEATURE_SCHEMA_VERSION}, art_path, compress=3)
+        joblib.dump(
+            {
+                "moisture": m_moist,
+                "irrigation": m_irr,
+                "moisture_target_mode": "residual_delta",
+                "features": FEATURE_COLUMNS,
+                "schema": FEATURE_SCHEMA_VERSION,
+            },
+            art_path,
+            compress=3,
+        )
         size_kb = art_path.stat().st_size / 1024.0
 
         row = metric_row(name, family, y_te_m, p_m, y_te_i, p_i, train_s, inf_ms, size_kb)
+        row["beats_persistence_moisture"] = bool(
+            row["moisture_mae_pp"] < pers_row["moisture_mae_pp"]
+            and row["moisture_rmse_pp"] < pers_row["moisture_rmse_pp"]
+        )
         benchmarks.append(row)
         trained_tabular[name] = (m_moist, m_irr)
         registry.log_run(
             model_name=name,
             model_family=family,
-            version="2.0.0",
+            version="2.1.0",
             dataset_hash=dataset_hash,
             feature_schema_version=FEATURE_SCHEMA_VERSION,
             metrics=row,
-            params={"features": len(FEATURE_COLUMNS)},
+            params={"features": len(FEATURE_COLUMNS), "moisture_target_mode": "residual_delta"},
             artifact_path=str(art_path),
             stage="staging",
+        )
+        mlflow_runs[name] = _log_mlflow_run(
+            run_name=f"{name}-v2.1",
+            task="moisture_and_irrigation",
+            model_name=name,
+            model_version="2.1.0",
+            dataset_hash=dataset_hash,
+            params={"family": family, "moisture_target_mode": "residual_delta"},
+            metrics=row,
+            artifact_path=str(art_path),
+            promoted=False,
         )
 
     # 8..9 PyTorch Sequence Models (LSTM & GRU)
@@ -302,17 +372,53 @@ def main() -> int:
             "irrigation_mae_mm": round(float(mean_absolute_error(te_sub["target_irrigation_mm"], pi)), 3),
         }
 
-    # Promote HistGradientBoosting for Irrigation Volume & Timing/Horizon
+    # Separate task evaluation & promotion gates
+    best_irr = min([b for b in benchmarks if b["family"].startswith("tabular")], key=lambda r: r["irrigation_mae_mm"])
+    moisture_candidates = [
+        b for b in benchmarks
+        if b.get("beats_persistence_moisture") is True
+    ]
+    best_moist = (
+        min(moisture_candidates, key=lambda r: r["moisture_mae_pp"])
+        if moisture_candidates
+        else pers_row
+    )
+    promoted_moisture_model = best_moist["model"]
+
+    _log_mlflow_run(
+        run_name="TimingClassifier-v2.1",
+        task="timing_classification",
+        model_name="RandomForestClassifier",
+        model_version="2.1.0",
+        dataset_hash=dataset_hash,
+        params={"n_estimators": 100, "max_depth": 12},
+        metrics={"timing_accuracy": timing_acc, "timing_weighted_f1": timing_f1, **horizon_maes},
+        artifact_path=str(aux_path),
+        promoted=True,
+    )
+
+    # Promote best irrigation model & separate moisture decision
     prod_run_id = registry.log_run(
         model_name="VerdantIrrigationEnsemble",
         model_family="tabular_gbdt",
-        version="2.0.0",
+        version="2.1.0",
         dataset_hash=dataset_hash,
         feature_schema_version=FEATURE_SCHEMA_VERSION,
         metrics={**best_irr, "timing_accuracy": timing_acc, "timing_weighted_f1": timing_f1, "horizon_demand_mae_mm": horizon_maes},
-        params={"primary_regressor": best_irr["model"], "features": len(FEATURE_COLUMNS)},
+        params={"primary_regressor": best_irr["model"], "moisture_model": promoted_moisture_model, "features": len(FEATURE_COLUMNS)},
         artifact_path=str(ARTIFACTS_DIR / f"{best_irr['model'].lower()}_bundle.joblib"),
         stage="production",
+    )
+    prod_mlflow_id = _log_mlflow_run(
+        run_name="Production-Promotion-v2.1",
+        task="irrigation_demand",
+        model_name=best_irr["model"],
+        model_version="2.1.0",
+        dataset_hash=dataset_hash,
+        params={"promoted_moisture_model": promoted_moisture_model, "promoted_timing_model": "RandomForestClassifier"},
+        metrics={"irrigation_mae_mm": best_irr["irrigation_mae_mm"], "moisture_mae_pp": best_moist["moisture_mae_pp"], "timing_accuracy": timing_acc},
+        artifact_path=str(ARTIFACTS_DIR / f"{best_irr['model'].lower()}_bundle.joblib"),
+        promoted=True,
     )
 
     report = {
@@ -328,7 +434,10 @@ def main() -> int:
         "timing_classifier": {"accuracy": timing_acc, "weighted_f1": timing_f1},
         "leave_one_sector_out": loso_results,
         "promoted_production_run_id": prod_run_id,
+        "mlflow_production_run_id": prod_mlflow_id,
         "promoted_primary_model": best_irr["model"],
+        "promoted_moisture_model": promoted_moisture_model,
+        "promoted_timing_model": "RandomForestClassifier",
     }
     report_path = BASE_DIR / "benchmark_report.json"
     report_path.write_text(json.dumps(report, indent=2))

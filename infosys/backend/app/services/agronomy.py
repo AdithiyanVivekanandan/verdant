@@ -1,561 +1,432 @@
-"""Agronomic parameters and the soil-water-balance calculations.
-
-Everything in this module is **configurable and documented**. The values are
-general reference figures (FAO-56 style crop coefficients, textbook soil
-water constants, the Hargreaves evapotranspiration equation and the USDA-SCS
-effective-rainfall approximation). They are *not* calibrated to a local
-extension service, so every number produced here is reported with its
-assumptions and a confidence flag.
-
-Design rules enforced here:
-
-* A missing input is never silently replaced with zero. ``None`` propagates
-  and the caller must label the result as unavailable or partial.
-* Water volume is only produced when depth and area are both known.
-* Application efficiency is only applied when the farmer supplied it.
-* Irrigation duration is only produced when an application rate is known.
-"""
+"""Agronomic parameters, FAO-56 water balance, crop target bands, growth stage tracking, soil pH, and next-crop prediction."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field as dataclass_field
-from datetime import date, datetime, timezone
-from typing import Any, Iterable, Optional
+from datetime import datetime, timezone
+from typing import Any, Optional
 
-# --------------------------------------------------------------------------
-# Unit conversions
-# --------------------------------------------------------------------------
+CROP_BANDS: dict[str, tuple[float, float, float]] = {
+    # (low_pct, high_pct, kc)
+    "rice": (42.0, 65.0, 1.15),
+    "paddy": (42.0, 65.0, 1.15),
+    "tomato": (28.0, 46.0, 1.05),
+    "wheat": (26.0, 44.0, 1.00),
+    "maize": (28.0, 46.0, 1.10),
+    "corn": (28.0, 46.0, 1.10),
+    "cotton": (24.0, 42.0, 1.05),
+    "sugarcane": (34.0, 54.0, 1.20),
+    "zucchini": (28.0, 45.0, 0.95),
+    "olive": (26.0, 45.0, 0.70),
+    "blueberry": (30.0, 48.0, 1.00),
+    "blackgram": (24.0, 40.0, 0.85),
+    "groundnut": (25.0, 42.0, 0.95),
+    "chickpea": (22.0, 38.0, 0.80),
+    "onion": (30.0, 48.0, 1.00),
+}
 
-ACRE_TO_HECTARE = 0.40468564224
-#: 1 mm of water over 1 hectare = 10 000 litres.
-LITRES_PER_MM_PER_HECTARE = 10_000.0
-LITRES_PER_KILOLITRE = 1000.0
+CROP_PH_BANDS: dict[str, tuple[float, float]] = {
+    "rice": (5.5, 7.0),
+    "paddy": (5.5, 7.0),
+    "tomato": (6.0, 6.8),
+    "wheat": (6.0, 7.5),
+    "maize": (5.8, 7.0),
+    "corn": (5.8, 7.0),
+    "cotton": (6.0, 7.8),
+    "sugarcane": (6.0, 7.5),
+    "zucchini": (6.0, 7.5),
+    "olive": (6.5, 8.0),
+    "blueberry": (4.5, 5.5),
+    "blackgram": (6.0, 7.5),
+    "groundnut": (6.0, 7.0),
+    "chickpea": (6.0, 7.5),
+    "onion": (6.0, 7.0),
+}
 
-#: Reference evapotranspiration conversion from MJ m-2 day-1 to mm day-1.
-MJ_TO_MM_EVAPORATION = 0.408
+# Total cycle days & stage breakpoints (fraction of cycle)
+CROP_CYCLES_DAYS: dict[str, int] = {
+    "tomato": 110,
+    "rice": 130,
+    "paddy": 130,
+    "zucchini": 65,
+    "olive": 180,
+    "cotton": 160,
+    "wheat": 120,
+    "maize": 105,
+    "corn": 105,
+    "sugarcane": 300,
+    "blueberry": 150,
+    "blackgram": 75,
+    "groundnut": 115,
+    "chickpea": 100,
+    "onion": 120,
+}
 
+STAGE_SEQUENCE: list[tuple[str, float, float]] = [
+    ("Initial / Seedling", 0.0, 0.18),
+    ("Vegetative", 0.18, 0.48),
+    ("Flowering", 0.48, 0.72),
+    ("Fruiting / Grain Fill", 0.72, 0.90),
+    ("Maturity / Harvest", 0.90, 1.01),
+]
 
-def acres_to_hectares(acres: Optional[float]) -> Optional[float]:
-    """Convert acres to hectares. ``None`` stays ``None``."""
-    if acres is None:
-        return None
-    return float(acres) * ACRE_TO_HECTARE
+SOIL_OFFSET: dict[str, float] = {
+    "sandy": -4.0,
+    "sandy loam": -2.0,
+    "loam": 0.0,
+    "loamy": 0.0,
+    "clay loam": 2.0,
+    "clay": 4.0,
+    "peat": 5.0,
+}
 
-
-def depth_mm_to_litres(depth_mm: Optional[float], area_ha: Optional[float]) -> Optional[float]:
-    """Water volume (litres) = depth (mm) x area (ha) x 10 000.
-
-    Returns ``None`` when either input is unknown: a volume is never guessed.
-    """
-    if depth_mm is None or area_ha is None:
-        return None
-    return float(depth_mm) * float(area_ha) * LITRES_PER_MM_PER_HECTARE
-
-
-def litres_to_depth_mm(litres: Optional[float], area_ha: Optional[float]) -> Optional[float]:
-    """Inverse of :func:`depth_mm_to_litres`."""
-    if litres is None or area_ha is None or area_ha <= 0:
-        return None
-    return float(litres) / (float(area_ha) * LITRES_PER_MM_PER_HECTARE)
-
-
-def litres_per_acre(litres: Optional[float], area_acres: Optional[float]) -> Optional[float]:
-    """Water use per acre. Returns ``None`` when the area is unknown."""
-    if litres is None or area_acres is None or area_acres <= 0:
-        return None
-    return float(litres) / float(area_acres)
-
-
-def litres_to_kilolitres(litres: Optional[float]) -> Optional[float]:
-    if litres is None:
-        return None
-    return float(litres) / LITRES_PER_KILOLITRE
-
-
-# --------------------------------------------------------------------------
-# Crop parameters
-# --------------------------------------------------------------------------
-
-#: Growth stages recognised by the platform, mapped to the FAO-56 style
-#: growth-stage groups used for the crop coefficient.
-STAGE_GROUPS: dict[str, str] = {
-    "seedling": "initial",
-    "emergence": "initial",
-    "establishment": "initial",
-    "vegetative": "development",
-    "vegetative growth": "development",
-    "development": "development",
-    "flowering": "mid",
-    "flowering and fruiting": "mid",
-    "fruiting": "mid",
-    "tillering": "mid",
-    "maturity": "late",
-    "late": "late",
-    "ripening": "late",
-    "harvest": "late",
+DEFAULT_SOIL_PH: dict[str, float] = {
+    "sandy": 6.1,
+    "sandy loam": 6.3,
+    "loam": 6.6,
+    "loamy": 6.6,
+    "clay loam": 6.9,
+    "clay": 7.2,
+    "peat": 5.6,
 }
 
 
-@dataclass(frozen=True)
-class CropParameters:
-    """Reference parameters for one crop."""
-
-    name: str
-    #: Crop coefficient (Kc) per FAO-56 stage group: initial, development, mid, late.
-    kc: dict[str, float]
-    #: Maximum rooting depth in metres at full growth.
-    max_root_depth_m: float
-    #: Typical daily water use in mm day-1 during the peak (mid) stage.
-    peak_daily_mm: float
-    source: str = "FAO-56 (Allen et al., 1998) general values, not locally calibrated"
-    notes: str = ""
-
-
-CROP_PARAMETERS: dict[str, CropParameters] = {
-    "rice": CropParameters(
-        name="Rice",
-        kc={"initial": 1.05, "development": 1.20, "mid": 1.20, "late": 0.90},
-        max_root_depth_m=0.5,
-        peak_daily_mm=6.0,
-        notes="Rice is normally kept in a wet or saturated soil; deficit scheduling is not usual.",
-    ),
-    "wheat": CropParameters(
-        name="Wheat",
-        kc={"initial": 0.40, "development": 0.80, "mid": 1.15, "late": 0.35},
-        max_root_depth_m=1.2,
-        peak_daily_mm=5.0,
-    ),
-    "maize": CropParameters(
-        name="Maize",
-        kc={"initial": 0.35, "development": 0.70, "mid": 1.20, "late": 0.60},
-        max_root_depth_m=1.3,
-        peak_daily_mm=6.0,
-    ),
-    "cotton": CropParameters(
-        name="Cotton",
-        kc={"initial": 0.35, "development": 0.75, "mid": 1.15, "late": 0.70},
-        max_root_depth_m=1.2,
-        peak_daily_mm=6.0,
-    ),
-    "sugarcane": CropParameters(
-        name="Sugarcane",
-        kc={"initial": 0.40, "development": 0.90, "mid": 1.20, "late": 0.70},
-        max_root_depth_m=1.8,
-        peak_daily_mm=7.0,
-    ),
-    "tomato": CropParameters(
-        name="Tomato",
-        kc={"initial": 0.60, "development": 0.85, "mid": 1.15, "late": 0.80},
-        max_root_depth_m=0.9,
-        peak_daily_mm=5.0,
-    ),
-    "ragi": CropParameters(
-        name="Ragi",
-        kc={"initial": 0.35, "development": 0.70, "mid": 1.05, "late": 0.50},
-        max_root_depth_m=1.0,
-        peak_daily_mm=4.0,
-        notes="Ragi (finger millet) is commonly grown under rainfed conditions.",
-    ),
-}
-
-DEFAULT_CROP_PARAMETERS = CropParameters(
-    name="Unspecified crop",
-    kc={"initial": 0.40, "development": 0.80, "mid": 1.10, "late": 0.60},
-    max_root_depth_m=1.0,
-    peak_daily_mm=5.0,
-    notes="No reviewed parameter set for this crop; a generic set is used and flagged.",
-)
+def crop_thresholds(crop_type: str, soil_type: str = "loam", growth_stage: str = "vegetative") -> dict[str, Any]:
+    c = (crop_type or "tomato").strip().lower()
+    low, high, kc = CROP_BANDS.get(c, (26.0, 45.0, 1.0))
+    s_adj = SOIL_OFFSET.get((soil_type or "loam").strip().lower(), 0.0)
+    st = (growth_stage or "vegetative").strip().lower()
+    if "flower" in st or "fruit" in st or "grain" in st:
+        kc = round(kc * 1.10, 2)
+    elif "init" in st or "seed" in st:
+        kc = round(kc * 0.65, 2)
+    elif "harvest" in st or "matur" in st:
+        kc = round(kc * 0.75, 2)
+    return {
+        "threshold_low": round(max(10.0, low + s_adj), 1),
+        "threshold_high": round(min(85.0, high + s_adj), 1),
+        "kc": kc,
+        "crop_band": c in CROP_BANDS,
+        "soil_adjusted": s_adj != 0.0,
+    }
 
 
-def crop_parameters(crop_type: Optional[str]) -> tuple[CropParameters, bool]:
-    """Return ``(parameters, is_crop_specific)`` for a crop name."""
-    if not crop_type:
-        return DEFAULT_CROP_PARAMETERS, False
-    params = CROP_PARAMETERS.get(str(crop_type).strip().lower())
-    if params is None:
-        return DEFAULT_CROP_PARAMETERS, False
-    return params, True
+def compute_crop_growth_stage(
+    crop_type: str,
+    sowing_date: Optional[datetime],
+    fallback_stage: str = "vegetative",
+) -> dict[str, Any]:
+    """Automatically track current crop growth stage from sowing date and crop lifecycle."""
+    c = (crop_type or "tomato").strip().lower()
+    total_days = CROP_CYCLES_DAYS.get(c)
 
-
-# --------------------------------------------------------------------------
-# Soil parameters
-# --------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class SoilParameters:
-    """Soil water constants expressed as volumetric water content (%).
-
-    ``field_capacity`` and ``wilting_point`` are percentages of volumetric
-    soil water content, matching the unit used by the soil moisture sensors
-    in this system. ``available_water_fraction`` is the plant-available
-    fraction of the total porosity range.
-    """
-
-    name: str
-    field_capacity: float
-    wilting_point: float
-    #: Rooting depth in metres at which the soil is wettable in this soil.
-    max_effective_depth_m: float
-    #: Infiltration rate in mm hour-1, used for rainfall effectiveness notes.
-    infiltration_mm_h: float
-    source: str = "Textbook soil water constants, indicative only"
-    notes: str = ""
-
-
-SOIL_PARAMETERS: dict[str, SoilParameters] = {
-    "sandy soil": SoilParameters("Sandy soil", 18.0, 6.0, 0.6, 25.0, notes="Low water holding, drains fast."),
-    "red soil": SoilParameters("Red soil", 30.0, 12.0, 1.0, 12.0),
-    "loamy soil": SoilParameters("Loamy soil", 33.0, 13.0, 1.2, 10.0),
-    "black soil": SoilParameters("Black soil", 39.0, 18.0, 1.2, 6.0, notes="Heavy clay; slow infiltration."),
-    "clay soil": SoilParameters("Clay soil", 40.0, 17.0, 1.0, 5.0),
-}
-
-DEFAULT_SOIL_PARAMETERS = SoilParameters("Unspecified soil", 32.0, 12.0, 1.0, 10.0)
-
-
-def soil_parameters(soil_type: Optional[str]) -> tuple[SoilParameters, bool]:
-    if not soil_type:
-        return DEFAULT_SOIL_PARAMETERS, False
-    params = SOIL_PARAMETERS.get(str(soil_type).strip().lower())
-    if params is None:
-        return DEFAULT_SOIL_PARAMETERS, False
-    return params, True
-
-
-def stage_group(growth_stage: Optional[str]) -> str:
-    """Map a free-text growth stage to an FAO-56 stage group."""
-    if not growth_stage:
-        return "mid"
-    return STAGE_GROUPS.get(str(growth_stage).strip().lower(), "mid")
-
-
-def root_depth_m(crop: CropParameters, growth_stage: Optional[str]) -> float:
-    """Effective rooting depth for the current stage.
-
-    The root system is assumed to reach a fraction of the maximum depth that
-    depends on the growth stage.
-    """
-    group = stage_group(growth_stage)
-    fraction = {"initial": 0.25, "development": 0.60, "mid": 0.90, "late": 1.00}[group]
-    return max(0.15, crop.max_root_depth_m * fraction)
-
-
-def crop_coefficient(crop: CropParameters, growth_stage: Optional[str]) -> float:
-    return crop.kc[stage_group(growth_stage)]
-
-
-# --------------------------------------------------------------------------
-# Reference evapotranspiration (Hargreaves)
-# --------------------------------------------------------------------------
-
-def extraterrestrial_radiation_mj(lat_deg: float, day: date) -> float:
-    """FAO-56 equation 21: extraterrestrial radiation Ra (MJ m-2 day-1)."""
-    phi = math.radians(float(lat_deg))
-    dr = 1 + 0.033 * math.cos(2 * math.pi * day.timetuple().tm_yday / 365)
-    delta = 0.409 * math.sin(2 * math.pi * day.timetuple().tm_yday / 365 - 1.39)
-    try:
-        omega_s = math.acos(max(-1.0, min(1.0, -math.tan(phi) * math.tan(delta))))
-    except ValueError:  # pragma: no cover - guarded by clamping above
-        omega_s = 0.0
-    gsc = 0.0820
-    ra = (24 * 60 / math.pi) * gsc * dr * (
-        omega_s * math.sin(phi) * math.sin(delta) + math.cos(phi) * math.cos(delta) * math.sin(omega_s)
-    )
-    return max(0.0, ra)
-
-
-def hargreaves_et0(
-    t_min_c: Optional[float],
-    t_max_c: Optional[float],
-    lat_deg: Optional[float],
-    day: Optional[date] = None,
-) -> Optional[float]:
-    """Reference evapotranspiration ET0 (mm day-1) via Hargreaves-Samani.
-
-    Returns ``None`` when any required input is missing: ET0 is never
-    estimated from an invented temperature range.
-    """
-    if t_min_c is None or t_max_c is None or lat_deg is None:
-        return None
-    if t_max_c < t_min_c:
-        t_min_c, t_max_c = t_max_c, t_min_c
-    day = day or datetime.now(timezone.utc).date()
-    ra = extraterrestrial_radiation_mj(float(lat_deg), day)
-    if ra <= 0:
-        return None
-    t_mean = (float(t_min_c) + float(t_max_c)) / 2.0
-    dtr = float(t_max_c) - float(t_min_c)
-    et0 = 0.0023 * ra * (t_mean + 17.8) * math.sqrt(dtr)
-    return max(0.0, et0)
-
-
-# --------------------------------------------------------------------------
-# Effective rainfall
-# --------------------------------------------------------------------------
-
-def scs_effective_rainfall(rainfall_mm: float) -> float:
-    """USDA-SCS effective rainfall for a single event (mm).
-
-    Pe = P(125 - 0.2 P) / 125 for P <= 250 mm, else 125 mm.
-    """
-    p = float(rainfall_mm)
-    if p <= 0:
-        return 0.0
-    if p > 250:
-        return 125.0
-    return max(0.0, p * (125.0 - 0.2 * p) / 125.0)
-
-
-def effective_rainfall_mm(rainfall_events: Iterable[Optional[float]]) -> Optional[float]:
-    """Effective rainfall over a window.
-
-    ``None`` is returned when *no* event carries a measurement, because
-    "no observation" and "zero rain" are different facts. A list containing
-    only ``None`` values therefore yields ``None``.
-    """
-    total = 0.0
-    observed = False
-    for value in rainfall_events:
-        if value is None:
-            continue
-        observed = True
-        total += scs_effective_rainfall(float(value))
-    if not observed:
-        return None
-    return total
-
-
-# --------------------------------------------------------------------------
-# Soil water balance
-# --------------------------------------------------------------------------
-
-@dataclass
-class WaterBalanceResult:
-    """Result of the irrigation requirement calculation.
-
-    Every numeric field is optional and ``None`` means "not computable from
-    the available inputs" — never "zero".
-    """
-
-    current_moisture: Optional[float] = None
-    field_capacity: Optional[float] = None
-    wilting_point: Optional[float] = None
-    root_depth_mm: Optional[float] = None
-    root_depth_m: Optional[float] = None
-    kc: Optional[float] = None
-    et0_mm: Optional[float] = None
-    et0_source: Optional[str] = None
-    crop_water_use_mm: Optional[float] = None
-    depletion_mm: Optional[float] = None
-    effective_rainfall_mm: Optional[float] = None
-    net_requirement_mm: Optional[float] = None
-    gross_requirement_mm: Optional[float] = None
-    application_efficiency: Optional[float] = None
-    area_ha: Optional[float] = None
-    net_volume_litres: Optional[float] = None
-    gross_volume_litres: Optional[float] = None
-    assumptions: list[str] = dataclass_field(default_factory=list)
-    missing_inputs: list[str] = dataclass_field(default_factory=list)
-    confidence: str = "low"
-    calculation_version: str = "soil-water-balance/1.0"
-
-    def to_dict(self) -> dict[str, Any]:
+    if sowing_date is not None and total_days is not None:
+        sd = sowing_date if sowing_date.tzinfo is not None else sowing_date.replace(tzinfo=timezone.utc)
+        days_elapsed = max(1, (datetime.now(timezone.utc) - sd).days)
+        frac = min(1.0, days_elapsed / float(total_days))
+        stage_name = STAGE_SEQUENCE[-1][0]
+        next_stage = "Harvest Ready"
+        days_to_next = 0
+        for idx, (name, start_f, end_f) in enumerate(STAGE_SEQUENCE):
+            if start_f <= frac < end_f:
+                stage_name = name
+                if idx + 1 < len(STAGE_SEQUENCE):
+                    next_stage = STAGE_SEQUENCE[idx + 1][0]
+                    days_to_next = max(1, int(round((end_f * total_days) - days_elapsed)))
+                else:
+                    next_stage = "Post-Harvest Rotation"
+                    days_to_next = max(0, total_days - days_elapsed)
+                break
         return {
-            "current_moisture": self.current_moisture,
-            "field_capacity": self.field_capacity,
-            "wilting_point": self.wilting_point,
-            "root_depth_mm": self.root_depth_mm,
-            "root_depth_m": self.root_depth_m,
-            "kc": self.kc,
-            "et0_mm": self.et0_mm,
-            "et0_source": self.et0_source,
-            "crop_water_use_mm": self.crop_water_use_mm,
-            "depletion_mm": self.depletion_mm,
-            "effective_rainfall_mm": self.effective_rainfall_mm,
-            "net_requirement_mm": self.net_requirement_mm,
-            "gross_requirement_mm": self.gross_requirement_mm,
-            "application_efficiency": self.application_efficiency,
-            "area_ha": self.area_ha,
-            "net_volume_litres": self.net_volume_litres,
-            "gross_volume_litres": self.gross_volume_litres,
-            "assumptions": list(self.assumptions),
-            "missing_inputs": list(self.missing_inputs),
-            "confidence": self.confidence,
-            "calculation_version": self.calculation_version,
+            "current_stage": stage_name,
+            "auto_tracked": True,
+            "days_since_sowing": days_elapsed,
+            "total_cycle_days": total_days,
+            "progress_pct": round(frac * 100.0, 1),
+            "next_stage": next_stage,
+            "days_to_next_stage": days_to_next,
         }
 
+    return {
+        "current_stage": fallback_stage,
+        "auto_tracked": False,
+        "days_since_sowing": None,
+        "total_cycle_days": total_days,
+        "progress_pct": None,
+        "next_stage": None,
+        "days_to_next_stage": None,
+    }
 
-def compute_water_balance(
+
+def evaluate_soil_ph(crop_type: str, ph: Optional[float], soil_type: str = "loam") -> dict[str, Any]:
+    """Evaluate soil pH against crop optimal band and provide actionable guidance."""
+    c = (crop_type or "tomato").strip().lower()
+    opt_low, opt_high = CROP_PH_BANDS.get(c, (6.0, 7.2))
+    if ph is None:
+        return {"ph": None, "estimated": False, "optimal_min": opt_low, "optimal_max": opt_high,
+                "status": "unknown", "advice": "A measured soil pH result is needed."}
+    effective_ph = ph
+
+    if effective_ph < opt_low - 0.5:
+        status_code = "acidic"
+        advice = f"Soil pH {effective_ph:.1f} is acidic for {crop_type} (target {opt_low:.1f}–{opt_high:.1f}). Apply agricultural lime at 250–400 kg/acre before next cycle."
+    elif effective_ph < opt_low:
+        status_code = "slightly_acidic"
+        advice = f"Soil pH {effective_ph:.1f} is slightly below {opt_low:.1f}. Monitor calcium/magnesium uptake; light dolomitic lime can buffer."
+    elif effective_ph > opt_high + 0.5:
+        status_code = "alkaline"
+        advice = f"Soil pH {effective_ph:.1f} is alkaline for {crop_type} (target {opt_low:.1f}–{opt_high:.1f}). Incorporate gypsum and organic compost to improve micronutrient availability."
+    elif effective_ph > opt_high:
+        status_code = "slightly_alkaline"
+        advice = f"Soil pH {effective_ph:.1f} is slightly above {opt_high:.1f}. Add organic matter or elemental sulfur gradually."
+    else:
+        status_code = "optimal"
+        advice = f"Soil pH {effective_ph:.1f} is within optimal {opt_low:.1f}–{opt_high:.1f} range for {crop_type}."
+
+    return {
+        "ph": round(float(effective_ph), 2),
+        "estimated": False,
+        "optimal_min": opt_low,
+        "optimal_max": opt_high,
+        "status": status_code,
+        "advice": advice,
+    }
+
+
+def compute_fao56_balance(
     *,
-    current_moisture: Optional[float],
-    crop_type: Optional[str],
-    soil_type: Optional[str],
-    growth_stage: Optional[str],
-    area_acres: Optional[float],
-    latitude: Optional[float] = None,
-    et0_mm: Optional[float] = None,
-    et0_source: Optional[str] = None,
-    rainfall_events: Optional[Iterable[Optional[float]]] = None,
-    horizon_days: float = 1.0,
-    application_efficiency: Optional[float] = None,
-    target_moisture: Optional[float] = None,
-) -> WaterBalanceResult:
-    """Compute the irrigation requirement for one field.
+    current_moisture: float,
+    threshold_low: float,
+    threshold_high: float,
+    area_acres: float,
+    kc: float = 1.0,
+    temp_c: float = 28.0,
+    rainfall_mm: float = 0.0,
+) -> dict[str, Any]:
+    et0 = round(max(2.0, min(8.5, 0.0023 * (temp_c + 17.8) * math.sqrt(8.5) * 15.0)), 2)
+    etc = round(et0 * kc, 2)
+    eff_rain = round(rainfall_mm * 0.75, 2)
+    deficit_pct = max(0.0, threshold_low - current_moisture)
+    # 1% volumetric moisture ~ 1.4 mm in effective root zone
+    net_mm = round(max(0.0, (deficit_pct * 1.4) + max(0.0, etc - eff_rain) * 0.5), 2)
+    if current_moisture >= threshold_high:
+        net_mm = 0.0
+    area_m2 = max(0.05, area_acres) * 4046.8564
+    litres = round(net_mm * area_m2, 0)
+    return {
+        "et0_mm": et0,
+        "etc_mm": etc,
+        "effective_rain_mm": eff_rain,
+        "net_irrigation_mm": net_mm,
+        "recommended_litres": litres,
+    }
 
-    The balance is:
 
-        requirement = depletion_to_target + crop_water_use - effective_rainfall
+CROP_CATALOG: list[dict[str, Any]] = [
+    {
+        "crop": "Blackgram",
+        "family": "legume",
+        "ph_min": 6.0,
+        "ph_max": 7.5,
+        "water_need": "low",
+        "water_mm": 320,
+        "soils": ["loam", "clay loam", "sandy loam"],
+        "cycle_days": 75,
+        "benefit": "Fixes atmospheric nitrogen (+25–35 kg N/ha) and breaks cereal/solanaceous pest cycles.",
+    },
+    {
+        "crop": "Tomato",
+        "family": "solanaceae",
+        "ph_min": 6.0,
+        "ph_max": 6.8,
+        "water_need": "medium",
+        "water_mm": 520,
+        "soils": ["loam", "sandy loam", "clay loam"],
+        "cycle_days": 110,
+        "benefit": "High-value horticultural crop with strong market return under drip/scheduled irrigation.",
+    },
+    {
+        "crop": "Groundnut",
+        "family": "legume",
+        "ph_min": 6.0,
+        "ph_max": 7.0,
+        "water_need": "low-medium",
+        "water_mm": 400,
+        "soils": ["sandy loam", "sandy", "loam"],
+        "cycle_days": 115,
+        "benefit": "Nitrogen-fixing oilseed ideal for light/loamy soils with moderate water availability.",
+    },
+    {
+        "crop": "Maize",
+        "family": "cereal",
+        "ph_min": 5.8,
+        "ph_max": 7.0,
+        "water_need": "medium",
+        "water_mm": 500,
+        "soils": ["loam", "clay loam", "sandy loam"],
+        "cycle_days": 105,
+        "benefit": "Responsive to balanced moisture and builds biomass; rotates well after legumes or vegetables.",
+    },
+    {
+        "crop": "Cotton",
+        "family": "malvaceae",
+        "ph_min": 6.0,
+        "ph_max": 7.8,
+        "water_need": "medium",
+        "water_mm": 580,
+        "soils": ["clay loam", "clay", "loam"],
+        "cycle_days": 160,
+        "benefit": "Deep-rooted fiber crop suited to heavier soils and slightly alkaline pH.",
+    },
+    {
+        "crop": "Onion",
+        "family": "allium",
+        "ph_min": 6.0,
+        "ph_max": 7.0,
+        "water_need": "medium",
+        "water_mm": 450,
+        "soils": ["loam", "sandy loam"],
+        "cycle_days": 120,
+        "benefit": "Grows in well-drained loam with frequent light irrigation.",
+    },
+    {
+        "crop": "Chickpea",
+        "family": "legume",
+        "ph_min": 6.0,
+        "ph_max": 7.5,
+        "water_need": "low",
+        "water_mm": 280,
+        "soils": ["clay loam", "loam", "sandy loam"],
+        "cycle_days": 100,
+        "benefit": "Drought-resilient legume that thrives on residual soil moisture and enriches soil N.",
+    },
+    {
+        "crop": "Wheat",
+        "family": "cereal",
+        "ph_min": 6.0,
+        "ph_max": 7.5,
+        "water_need": "medium",
+        "water_mm": 450,
+        "soils": ["loam", "clay loam", "clay"],
+        "cycle_days": 120,
+        "benefit": "Reliable staple rotation crop after paddy or legumes with predictable water demand.",
+    },
+    {
+        "crop": "Zucchini",
+        "family": "cucurbit",
+        "ph_min": 6.0,
+        "ph_max": 7.5,
+        "water_need": "medium",
+        "water_mm": 380,
+        "soils": ["loam", "sandy loam"],
+        "cycle_days": 65,
+        "benefit": "Fast 65-day harvest cycle maximizing seasonal turnover and water-use efficiency.",
+    },
+    {
+        "crop": "Rice",
+        "family": "cereal",
+        "ph_min": 5.5,
+        "ph_max": 7.0,
+        "water_need": "high",
+        "water_mm": 1100,
+        "soils": ["clay", "clay loam", "loam"],
+        "cycle_days": 130,
+        "benefit": "Best suited for high-moisture clay/clay-loam fields with abundant water supply.",
+    },
+]
 
-    where ``depletion_to_target`` uses the plant-available water between the
-    current moisture and the target moisture, ``crop_water_use`` is
-    ``Kc * ET0 * horizon`` and ``effective_rainfall`` is the USDA-SCS
-    effective rainfall over the same window.
+CROP_FAMILY_MAP: dict[str, str] = {
+    "tomato": "solanaceae",
+    "rice": "cereal",
+    "paddy": "cereal",
+    "wheat": "cereal",
+    "maize": "cereal",
+    "corn": "cereal",
+    "zucchini": "cucurbit",
+    "cotton": "malvaceae",
+    "olive": "oleaceae",
+    "blackgram": "legume",
+    "groundnut": "legume",
+    "chickpea": "legume",
+    "onion": "allium",
+    "sugarcane": "cereal",
+}
 
-    Missing values never become zero: the affected term is omitted from the
-    balance, the missing input is recorded, and the confidence drops.
-    """
-    crop, crop_known = crop_parameters(crop_type)
-    soil, soil_known = soil_parameters(soil_type)
 
-    result = WaterBalanceResult()
-    result.assumptions.append(
-        f"Soil moisture readings are treated as volumetric water content (%): "
-        f"field capacity {soil.field_capacity:.1f}%, wilting point {soil.wilting_point:.1f}% "
-        f"for {soil.name.lower()}."
-    )
-    if not crop_known:
-        result.assumptions.append(
-            "No reviewed crop parameter set for this crop; a generic parameter set is used."
-        )
-    if not soil_known:
-        result.assumptions.append(
-            "No reviewed soil parameter set for this soil; a generic parameter set is used."
-        )
+def predict_next_best_crops(
+    *,
+    current_crop: str,
+    soil_type: str,
+    soil_ph: float,
+    avg_moisture: float,
+    area_acres: float,
+    water_budget_litres: Optional[float] = None,
+    rainfall_7d_mm: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Rank top 3 next-best crops for rotation, soil pH, and water fit."""
+    cur_lower = (current_crop or "").strip().lower()
+    cur_family = CROP_FAMILY_MAP.get(cur_lower, "other")
+    soil_lower = (soil_type or "loam").strip().lower()
 
-    result.field_capacity = soil.field_capacity
-    result.wilting_point = soil.wilting_point
-    result.area_ha = acres_to_hectares(area_acres)
+    # Estimate daily water availability per acre
+    budget_per_acre = water_budget_litres / area_acres if water_budget_litres is not None and area_acres > 0 else None
+    water_rich = avg_moisture >= 42.0 or rainfall_7d_mm >= 25.0 or (budget_per_acre is not None and budget_per_acre >= 18000.0)
+    water_scarce = avg_moisture < 30.0 and rainfall_7d_mm < 5.0 and (budget_per_acre is not None and budget_per_acre < 9000.0)
 
-    kc = crop_coefficient(crop, growth_stage)
-    result.kc = kc
-    root_m = root_depth_m(crop, growth_stage)
-    result.root_depth_m = round(root_m, 3)
-    result.root_depth_mm = root_m * 1000.0
+    scored: list[dict[str, Any]] = []
+    for item in CROP_CATALOG:
+        if item["crop"].lower() == cur_lower:
+            continue
 
-    # --- crop water use ---------------------------------------------------
-    if et0_mm is not None:
-        result.et0_mm = round(float(et0_mm), 3)
-        result.et0_source = et0_source or "measured"
-        result.crop_water_use_mm = round(kc * float(et0_mm) * horizon_days, 2)
-    else:
-        result.missing_inputs.append("reference_evapotranspiration")
-        result.assumptions.append(
-            "No reference evapotranspiration is available, so crop water use is excluded "
-            "from the balance and the estimate reflects the depletion only."
-        )
+        score = 62.0
+        reasons: list[str] = []
 
-    # --- effective rainfall ----------------------------------------------
-    if rainfall_events is None:
-        result.missing_inputs.append("rainfall_observations")
-        result.assumptions.append(
-            "No rainfall observations are available for the window, so no rainfall credit is applied."
-        )
-    else:
-        effective = effective_rainfall_mm(rainfall_events)
-        if effective is None:
-            result.missing_inputs.append("rainfall_observations")
-            result.assumptions.append(
-                "Rainfall records exist but none carry a measured amount, so no rainfall credit is applied."
-            )
+        # 1. Rotation synergy
+        if item["family"] != cur_family:
+            score += 12.0
+            if item["family"] == "legume":
+                score += 8.0
+                reasons.append(f"Legume rotation restores nitrogen after {current_crop}")
+            else:
+                reasons.append(f"Breaks {cur_family} pest/disease cycle")
         else:
-            result.effective_rainfall_mm = round(effective, 2)
+            score -= 14.0
 
-    # --- depletion to the target moisture --------------------------------
-    if current_moisture is None:
-        result.missing_inputs.append("current_soil_moisture")
-        result.confidence = "low"
-        return result
+        # 2. Soil pH compatibility
+        if item["ph_min"] <= soil_ph <= item["ph_max"]:
+            score += 14.0
+            reasons.append(f"Ideal for current soil pH {soil_ph:.1f}")
+        else:
+            dist = min(abs(soil_ph - item["ph_min"]), abs(soil_ph - item["ph_max"]))
+            score -= min(22.0, dist * 16.0)
 
-    result.current_moisture = float(current_moisture)
-    target = target_moisture
-    if target is None:
-        target = soil.field_capacity
-        result.assumptions.append(
-            "Target is the soil field capacity, i.e. the wettest moisture the soil holds "
-            "against gravity."
-        )
-    depletion = max(0.0, (float(target) - float(current_moisture)) / 100.0 * result.root_depth_mm)
-    result.depletion_mm = round(depletion, 2)
+        # 3. Soil texture match
+        if any(s in soil_lower or soil_lower in s for s in item["soils"]):
+            score += 7.0
+            reasons.append(f"Thrives in {soil_type} soil")
 
-    requirement = depletion
-    if result.crop_water_use_mm is not None:
-        requirement += result.crop_water_use_mm
-    if result.effective_rainfall_mm is not None:
-        requirement -= result.effective_rainfall_mm
-    requirement = max(0.0, requirement)
-    result.net_requirement_mm = round(requirement, 2)
+        # 4. Water fit
+        if item["water_need"] == "high" and not water_rich:
+            score -= 22.0
+        elif item["water_need"] == "low" and water_scarce:
+            score += 12.0
+            reasons.append("Low water demand fits current moisture & budget")
+        elif item["water_need"] in {"low-medium", "medium"}:
+            score += 5.0
 
-    # --- gross requirement (efficiency) ----------------------------------
-    if application_efficiency is not None and 0 < application_efficiency <= 1:
-        result.application_efficiency = float(application_efficiency)
-        result.gross_requirement_mm = round(requirement / float(application_efficiency), 2)
-        result.assumptions.append(
-            f"Application efficiency of {application_efficiency:.0%} (supplied by the farmer) "
-            "converts the net requirement into the gross depth to apply."
-        )
-    else:
-        result.gross_requirement_mm = result.net_requirement_mm
-        result.assumptions.append(
-            "No application efficiency is recorded for this field, so the gross requirement "
-            "equals the net requirement and the applied volume may need to be higher in practice."
-        )
+        final_score = int(round(max(25.0, min(98.0, score))))
 
-    result.net_volume_litres = depth_mm_to_litres(result.net_requirement_mm, result.area_ha)
-    result.gross_volume_litres = depth_mm_to_litres(result.gross_requirement_mm, result.area_ha)
+        scored.append({
+            "crop": item["crop"],
+            "family": item["family"],
+            "match_score": final_score,
+            "water_need": item["water_need"],
+            "water_mm_season": item["water_mm"],
+            "cycle_days": item["cycle_days"],
+            "ph_range": f"{item['ph_min']:.1f}–{item['ph_max']:.1f}",
+            "reasons": reasons[:3],
+            "agronomic_benefit": item["benefit"],
+        })
 
-    # --- sanity flags -------------------------------------------------------
-    sanity_failed = False
-    if result.gross_requirement_mm is not None and result.gross_requirement_mm > 100:
-        result.assumptions.append(
-            "The computed refill depth is larger than 100 mm. Verify the sensor calibration "
-            "and the root depth assumption before applying this volume."
-        )
-        sanity_failed = True
-    if result.current_moisture is not None and result.current_moisture < result.wilting_point:
-        result.assumptions.append(
-            "The moisture reading is below the wilting point for this soil, which usually "
-            "points to a sensor problem rather than a real reading."
-        )
-        sanity_failed = True
-
-    # --- confidence --------------------------------------------------------
-    complete = (
-        result.crop_water_use_mm is not None
-        and result.effective_rainfall_mm is not None
-        and crop_known
-        and soil_known
-    )
-    if sanity_failed:
-        result.confidence = "low"
-    elif complete:
-        result.confidence = "medium"
-    else:
-        result.confidence = "low"
-    return result
-
-
-def duration_minutes_for_volume(
-    volume_litres: Optional[float],
-    application_rate_litres_per_hour: Optional[float],
-) -> Optional[float]:
-    """Irrigation duration in minutes for a known volume and application rate.
-
-    Returns ``None`` when the application rate is unknown: a duration is
-    never invented from a volume.
-    """
-    if volume_litres is None or not application_rate_litres_per_hour:
-        return None
-    if application_rate_litres_per_hour <= 0:
-        return None
-    return round(float(volume_litres) / float(application_rate_litres_per_hour) * 60.0, 1)
+    scored.sort(key=lambda x: x["match_score"], reverse=True)
+    return scored[:3]
