@@ -51,6 +51,9 @@ from app.services.providers import (
 )
 
 
+NOTIFICATION_TEST_EVENT = "notification_test"
+
+
 def compute_backoff_seconds(attempt_count: int) -> int:
     base = max(1, settings.NOTIFICATION_RETRY_BASE_SECONDS)
     cap = max(base, settings.NOTIFICATION_RETRY_MAX_SECONDS)
@@ -74,6 +77,9 @@ def recover_abandoned_jobs(db: Session, *, stale_minutes: int = 5, now: Optional
             job.delivery_status = "unknown"
             job.error_category = EmailErrorCategory.UNKNOWN_SUBMISSION_STATUS.value
             job.last_error = f"{job.channel.upper()} submission was interrupted. Await provider confirmation."
+        elif job.event_type == NOTIFICATION_TEST_EVENT:
+            job.status = "failed"
+            job.last_error = "Test interrupted before submission."
         else:
             job.status = "retrying"
             job.next_attempt_at = now
@@ -118,6 +124,8 @@ def _recipient_allows_dispatch(db: Session, job: NotificationJob) -> bool:
     recipient = db.get(Profile, job.recipient_user_id)
     if not recipient:
         return False
+    if job.event_type == NOTIFICATION_TEST_EVENT:
+        return job.channel == "email" and recipient.email == job.destination
     alert = db.get(AlertEvent, job.alert_id) if job.alert_id else None
     if job.channel == "email" and job.template_id == "verdant_email_v1":
         if recipient.email != job.destination:
@@ -178,6 +186,8 @@ def _telegram_destination(db, job):
     connection = db.get(TelegramConnection, recipient.id, with_for_update=True, populate_existing=True)
     if not connection or not connection.chat_id or str(connection.id) != job.destination:
         return None
+    if job.event_type == NOTIFICATION_TEST_EVENT:
+        return connection
     pref = telegram_preference(db, recipient.id, job.event_type)
     if not pref or not pref.enabled:
         return None
@@ -289,6 +299,8 @@ def dispatch_single_job(
                                         error="Telegram connection or preferences changed")
         ambiguous_submission = result.uncertain_submission
         retry_after_s = result.retry_after_seconds
+        if job.event_type == NOTIFICATION_TEST_EVENT:
+            result.retryable = False
     elif job.channel == "sms":
         extra = {"manual_test": True} if manual_sms_test and job.template_id == "twilio_manual_test" else {}
         result = sms_fn(
@@ -328,12 +340,13 @@ def dispatch_single_job(
                 attempt_results = send_email_with_failover(req)
             final = attempt_results[-1]
             safe_resend_retry = (
-                final.provider_name == "resend" and final.ambiguous_submission and within_resend_window
+                job.event_type != NOTIFICATION_TEST_EVENT and final.provider_name == "resend"
+                and final.ambiguous_submission and within_resend_window
                 and final.retryable and job.attempt_count < settings.NOTIFICATION_MAX_ATTEMPTS
             )
             ambiguous_submission = final.ambiguous_submission and not safe_resend_retry
             retry_after_s = final.retry_after_seconds
-            retryable = not ambiguous_submission and (
+            retryable = job.event_type != NOTIFICATION_TEST_EVENT and not ambiguous_submission and (
                 final.retryable or final.error_category in {
                     EmailErrorCategory.CONFIGURATION_ERROR, EmailErrorCategory.AUTHENTICATION_ERROR,
                     EmailErrorCategory.PROVIDER_UNAVAILABLE,

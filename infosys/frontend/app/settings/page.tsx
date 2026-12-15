@@ -54,6 +54,9 @@ export default function SettingsPage() {
   const [tz, setTz] = useState("Asia/Kolkata")
   const [notifMsg, setNotifMsg] = useState("")
   const [notifErr, setNotifErr] = useState("")
+  const [testChannel, setTestChannel] = useState<"email" | "telegram" | null>(null)
+  const [testMessage, setTestMessage] = useState("")
+  const [testError, setTestError] = useState("")
 
   // Web Push device state
   const [pushPerm, setPushPerm] = useState<PushPermissionState>("default")
@@ -216,6 +219,20 @@ export default function SettingsPage() {
       setTelegramError(disconnect ? "settings.telegramDisconnectError" : "settings.telegramConnectError")
     } finally {
       setTelegramBusy(false)
+    }
+  }
+
+  async function handleNotificationTest(channel: "email" | "telegram") {
+    setTestChannel(channel)
+    setTestMessage("")
+    setTestError("")
+    try {
+      await api.post(`/api/v1/notifications/test/${channel}`)
+      setTestMessage(t(channel === "email" ? "settings.testEmailAccepted" : "settings.testTelegramAccepted"))
+    } catch (error) {
+      setTestError(error instanceof Error ? error.message : t("settings.testError"))
+    } finally {
+      setTestChannel(null)
     }
   }
 
@@ -518,6 +535,25 @@ export default function SettingsPage() {
             <button type="submit" className="v-btn-primary">
               {savingNotifications ? t("settings.saving") : t("settings.savePrefs")}
             </button>
+            <section aria-labelledby="notification-test-title" className="space-y-2">
+              <h2 id="notification-test-title" className="text-sm font-semibold">{t("settings.testNotifications")}</h2>
+              <p className="text-[13px] text-[var(--text-secondary)]">{t("settings.testNotificationsHint")}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="v-btn-secondary min-h-[44px]" disabled={!accountEmail || testChannel !== null}
+                  onClick={() => void handleNotificationTest("email")}>
+                  {t(testChannel === "email" ? "settings.testSending" : "settings.testEmail")}
+                </button>
+                {!supervisor && (
+                  <button type="button" className="v-btn-secondary min-h-[44px]"
+                    disabled={!telegramConnected || !telegramAvailable || testChannel !== null}
+                    onClick={() => void handleNotificationTest("telegram")}>
+                    {t(testChannel === "telegram" ? "settings.testSending" : "settings.testTelegram")}
+                  </button>
+                )}
+              </div>
+              {testMessage && <p role="status" className="text-[13px] text-[var(--status-ok-text)]">{testMessage}</p>}
+              {testError && <p role="alert" className="text-[13px] text-[var(--status-danger-text)]">{testError}</p>}
+            </section>
           </fieldset>
         </form>
       </div>
