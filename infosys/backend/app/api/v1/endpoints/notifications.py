@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, Optional
 from uuid import UUID
 from secrets import compare_digest
 from zoneinfo import ZoneInfo
@@ -47,6 +47,7 @@ from app.services.ml_alert_bridge import generate_and_persist_field_prediction
 from app.services.notification_orchestrator import (
     SUPERVISOR_EMAIL_DEFAULTS, assigned_fields, route_alert_resolution_to_jobs, route_alert_to_jobs,
 )
+from app.services.notification_worker import NOTIFICATION_TEST_EVENT, dispatch_single_job
 from app.services.telegram import LINK_LIFETIME, begin_link, disconnect, redeem_update, telegram_mode
 from app.services.scheduled_email import schedule_facts, weekly_report_csv
 from app.services.providers import (
@@ -317,6 +318,62 @@ def update_notification_preferences(
     )
     db.commit()
     return get_notification_preferences(db=db, current_user=current_user)
+
+
+@notifications_router.post("/notifications/test/{channel}")
+def send_notification_test(
+    channel: Literal["email", "telegram"],
+    db: Session = Depends(get_db),
+    current_user: Profile = Depends(get_current_user),
+):
+    """Submit one test immediately to the authenticated account's destination."""
+    recipient = db.query(Profile).filter_by(id=current_user.id).populate_existing().with_for_update().one()
+    if channel == "email":
+        destination = recipient.email
+        if not destination:
+            raise HTTPException(status_code=409, detail="Add an email address to your account first.")
+    else:
+        connection = db.get(TelegramConnection, recipient.id) if recipient.role == "farmer" else None
+        if not connection or not connection.chat_id:
+            raise HTTPException(status_code=409, detail="Connect Telegram before sending a test.")
+        if not telegram_mode():
+            raise HTTPException(status_code=503, detail="Telegram delivery is unavailable.")
+        destination = str(connection.id)
+
+    now = datetime.now(timezone.utc)
+    recent = db.query(NotificationJob.id).filter(
+        NotificationJob.recipient_user_id == recipient.id,
+        NotificationJob.event_type == NOTIFICATION_TEST_EVENT,
+        NotificationJob.channel == channel,
+        NotificationJob.created_at > now - timedelta(minutes=5),
+    ).first()
+    if recent:
+        raise HTTPException(status_code=429, detail="Wait five minutes before sending another test on this channel.")
+
+    subject = "Verdant notification test"
+    settings_url = f"{settings.APP_BASE_URL.rstrip('/')}/settings"
+    job = NotificationJob(
+        recipient_user_id=recipient.id, channel=channel, destination=destination,
+        event_type=NOTIFICATION_TEST_EVENT, template_id=NOTIFICATION_TEST_EVENT,
+        subject=subject, status="processing", attempt_count=1, locked_at=now, locked_by="settings-test",
+        created_at=now, next_attempt_at=now,
+        idempotency_key=f"test:{channel}:{recipient.id}:{now.isoformat()}",
+        payload_json={
+            "template_type": "notification_test",
+            "subject": subject, "title": subject,
+            "description": "You requested this test from Verdant Settings.",
+            "timestamp": now.isoformat(), "sections": [], "action": "", "url": settings_url,
+            "link_label": "Open Verdant Settings",
+        },
+    )
+    db.add(job)
+    db.commit()
+    result = dispatch_single_job(db, job, now=now)
+    if not result.ok:
+        if job.submission_status == "unknown":
+            raise HTTPException(status_code=502, detail="The provider could not confirm the test. Check your inbox before retrying.")
+        raise HTTPException(status_code=502, detail="The provider could not send this test. Check the channel configuration.")
+    return {"notification_id": str(job.id), "provider_status": job.provider_status}
 
 
 @notifications_router.post("/notifications/telegram/link")
@@ -595,6 +652,8 @@ def manual_retry_notification(
         ).first()
         if not assigned:
             raise HTTPException(status_code=404, detail="Notification job not found")
+    if job.event_type == NOTIFICATION_TEST_EVENT:
+        raise HTTPException(status_code=400, detail="Request a new test in Settings when the cooldown ends.")
     if job.channel == "sms" and (job.template_id == "twilio_manual_test" or job.provider_message_id):
         raise HTTPException(status_code=400, detail="An SMS already submitted to Twilio cannot be retried here")
     if job.status not in {"failed", "dead_letter", "retrying"}:

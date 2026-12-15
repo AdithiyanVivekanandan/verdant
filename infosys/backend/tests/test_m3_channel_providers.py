@@ -158,3 +158,64 @@ def test_weekly_water_history_distinguishes_unknown_volume_and_checks_ownership(
     with pytest.raises(HTTPException) as denied:
         water_usage_trends(days=7, field_id=other.id, db=db, current_user=farmer)
     assert denied.value.status_code == 404
+
+
+def test_settings_test_notifications_use_only_own_destinations(db_session, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.api.deps import get_current_user
+    from app.core import database
+    from app.main import app
+    from app.models import TelegramConnection
+    from app.services import notification_worker, providers, telegram
+    from app.services.email_providers import EmailSendResult
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "123456:fixture_bot_token")
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "VerdantFixtureBot")
+    monkeypatch.setattr(settings, "TELEGRAM_WEBHOOK_URL", "https://example.test/api/v1/webhooks/telegram")
+    monkeypatch.setattr(settings, "TELEGRAM_WEBHOOK_SECRET", "telegram-fixture")
+    monkeypatch.setattr(settings, "TELEGRAM_POLLING_ENABLED", False)
+
+    db = db_session
+    farmer = _mk_user(db, email="m3test_settings_test@example.test")
+    other = _mk_user(db, email="m3test_settings_other@example.test")
+    db.add(TelegramConnection(user_id=farmer.id, chat_id=271828))
+    db.commit()
+    monkeypatch.setattr(settings, "NOTIFICATION_CHANNELS", "")
+    emails, chats = [], []
+
+    def email(request):
+        assert "You requested this test" in providers.build_alert_email_bodies(request.payload)[1]
+        emails.append(request.to_email)
+        return [EmailSendResult(ok=True, provider_name="resend", provider_message_id="test-email", submission_status="accepted")]
+
+    def telegram_api(method, payload):
+        assert method == "sendMessage"
+        assert "Verdant notification test" in payload["text"]
+        chats.append(payload["chat_id"])
+        return 200, {"ok": True, "result": {"message_id": 42}}
+
+    monkeypatch.setattr(notification_worker, "send_email_with_failover", email)
+    monkeypatch.setattr(telegram, "bot_api", telegram_api)
+    app.dependency_overrides[database.get_db] = lambda: db
+    path = "/api/v1/notifications/test"
+    try:
+        client = TestClient(app)
+        assert client.post(f"{path}/email").status_code == 401
+        app.dependency_overrides[get_current_user] = lambda: other
+        assert client.post(f"{path}/telegram").status_code == 409
+        app.dependency_overrides[get_current_user] = lambda: farmer
+        assert client.post(f"{path}/sms").status_code == 422
+        assert client.post(f"{path}/email", json={"email": other.email}).status_code == 200
+        assert client.post(f"{path}/email").status_code == 429
+        assert client.post(f"{path}/telegram").status_code == 200
+        assert client.post(f"{path}/telegram").status_code == 429
+        assert emails == [farmer.email]
+        assert chats == [271828]
+        jobs = db.query(NotificationJob).filter_by(recipient_user_id=farmer.id).all()
+        assert len(jobs) == 2
+        assert all(job.event_type == "notification_test" and job.status == "submitted" for job in jobs)
+        assert {job.provider_message_id for job in jobs} == {"test-email", "42"}
+    finally:
+        app.dependency_overrides.pop(database.get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
