@@ -34,6 +34,7 @@ pytest.ini
 !/backend/tests/test_m3_notifications.py
 !/backend/tests/test_m3_speech.py
 !/backend/tests/test_m3_channel_providers.py
+!/backend/tests/test_messaging_channels.py
 !/backend/tests/test_phase1_alert_engine.py
 
 # Python build and package output.

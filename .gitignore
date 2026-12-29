@@ -65,8 +65,28 @@ Thumbs.db
 # Local agent/session configuration
 .agent/
 .agents/
+.claude/
+.codex/
+CLAUDE.md
+CLAUDE.local.md
 .impeccable/
 .opencode/
 **/.opencode/
 opencode.json
 session-*.md
+
+# Submission documents and local presentation files
+*.ppt
+*.pptx
+*.odp
+*.doc
+*.docx
+*.odt
+*.pdf
+
+# Generated dataset inspection and experiment logs
+/mlruns/
+/infosys/dataset_report.txt
+/infosys/diagnostics.txt
+/infosys/experiment_v2.txt
+/infosys/raw_listing.txt

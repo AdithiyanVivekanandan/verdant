@@ -660,7 +660,7 @@ def evaluate_field_alerts(
                 pred_status = str(prediction_override.get("status", "ok"))
             elif latest_pred is not None:
                 pred_val = float(latest_pred.predicted_moisture) if latest_pred.predicted_moisture is not None else None
-                pred_conf = float(latest_pred.confidence)
+                pred_conf = latest_pred.confidence
                 model_name = latest_pred.model_name
                 model_ver = latest_pred.model_version
                 pred_status = latest_pred.status

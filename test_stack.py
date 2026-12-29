@@ -1,53 +1,48 @@
 #!/usr/bin/env python3
-"""End-to-End Stack Verification Test for Verdant Platform."""
+"""Run read-only smoke checks against a running Verdant stack."""
 
-import urllib.request
+import argparse
 import json
-import sys
+import os
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
-headers = {
-    'Authorization': 'Bearer demo-token',
-    'Content-Type': 'application/json'
-}
 
-endpoints = [
-    ('GET', 'http://127.0.0.1:8004/health', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/auth/me', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/dashboard/summary', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/dashboard/fields', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/dashboard/alerts', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/fields/', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/weather/current/1', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/irrigation/schedule/today', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/analytics/water-usage', None),
-    ('GET', 'http://127.0.0.1:8004/api/v1/ml/models/status', None),
-    ('POST', 'http://127.0.0.1:8004/api/v1/ml/predict', json.dumps({
-        'current_moisture': 35.0,
-        'crop_type': 'Tomato',
-        'soil_type': 'Clay Loam',
-        'growth_stage': 'Vegetative',
-        'area_acres': 2.0
-    }).encode()),
-    ('POST', 'http://127.0.0.1:8004/api/v1/copilot/chat', json.dumps({
-        'message': 'Show irrigation status for North Tomato Field',
-        'language': 'en'
-    }).encode()),
-    ('POST', 'http://127.0.0.1:5173/api/sarvam-chat', json.dumps({
-        'message': 'ನನ್ನ ಹೊಲದಲ್ಲಿ ನೀರಿನ ಅಂಶ ಎಷ್ಟಿದೆ?',
-        'language': 'kn'
-    }).encode()),
-]
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--ml-url", default="http://127.0.0.1:8005")
+    args = parser.parse_args()
+    web = args.web_url.rstrip("/")
+    ml = args.ml_url.rstrip("/")
+    token = os.getenv("VERDANT_TEST_TOKEN")
+    checks = [(web, path, None, None) for path in ("/login", "/manifest.webmanifest", "/sw.js")]
+    checks.extend([
+        (web, "/api/v1/health/ready", None, None),
+        (ml, "/health", None, "model_loaded"),
+    ])
+    if token:
+        checks.extend((web, f"/api/v1/{path}", token, None) for path in (
+            "auth/me", "dashboard/summary", "dashboard/alerts",
+            "irrigation/schedule", "analytics/water-usage",
+        ))
 
-failed = False
-for method, url, data in endpoints:
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            print(f"[PASS] {method:4s} {url} -> {resp.status}")
-    except Exception as e:
-        print(f"[FAIL] {method:4s} {url} -> {e}")
-        failed = True
+    failed = False
+    for base, path, bearer, expected_flag in checks:
+        headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
+        try:
+            with urlopen(Request(base + path, headers=headers), timeout=12) as response:
+                if expected_flag and json.load(response).get(expected_flag) is not True:
+                    raise ValueError(f"{expected_flag} was false or absent")
+                print(f"PASS {response.status} {base}{path}")
+        except (URLError, TimeoutError, ValueError) as error:
+            print(f"FAIL {base}{path} ({error})")
+            failed = True
 
-if failed:
-    sys.exit(1)
-print("\nAll integration endpoints verified successfully.")
+    if not token:
+        print("Set VERDANT_TEST_TOKEN to include authenticated checks.")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

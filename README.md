@@ -1,170 +1,73 @@
-# Verdant — Smart Irrigation & Agronomic Intelligence Platform
+# Verdant
 
-Verdant is a comprehensive, production-grade precision irrigation and agronomic intelligence platform designed for smallholder and multi-crop farmers. It combines real-time soil moisture telemetry, FAO-56 root zone depletion arithmetic, weather forecasts, embedded machine learning forecasting models, and a multilingual AI copilot powered by Gemini with an OpenRouter fallback.
+Verdant is a mobile-first irrigation advisory PWA for smallholder and multi-crop farms. It combines soil-moisture readings, weather, crop stage and irrigation history to recommend when to water and how much to apply. Farmers can review schedules, see field alerts, record irrigation and export PDF or CSV reports. The interface supports English, Hindi and Kannada.
 
-For the FastAPI and Next.js cloud setup, see the [cloud deployment guide](docs/cloud-deployment.md).
+## Architecture
 
----
-
-## 🏛️ System Architecture
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                   SvelteKit Frontend (Port 5173)                       │
-│    • Real-time Farm Dashboard & Telemetry Visualizations               │
-│    • Water Usage Analytics, ECharts Trends, Planned vs. Actual         │
-│    • Multilingual Verdant AI Copilot (English, Hindi, Kannada)         │
-│    • Speech-to-Text Voice Input & Executable Action Cards              │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ HTTP / Vite Proxy (/api/v1)
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                      Go Fiber Backend (Port 8004)                      │
-│    • High-Performance REST API with Jackc/pgx Connection Pool         │
-│    • Native Copilot Router (/api/v1/copilot/chat)                      │
-│    • Dashboard Telemetry Aggregator (/api/v1/dashboard/*)              │
-│    • Direct ML Predictor & Status (/api/v1/ml/*)                       │
-│    • FAO-56 Dual Crop Coefficient Water Balance Engine                 │
-└──────────────┬────────────────────┬────────────────────┬───────────────┘
-               │                    │                    │
-               ▼                    ▼                    ▼
-┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
-│  Supabase PostgreSQL │ │   Hosted AI APIs      │ │ Embedded RandomForest│
-│  • Remote DB Pool    │ │  • Gemini             │ │  • 24h Horizon Model │
-│  • Profiles, Fields  │ │  • OpenRouter Free   │ │  • Pure Go Inference │
-│  • Sensors, Readings │ │  • Sarvam Cloud API  │ │  • Zero Python Deps  │
-│  • Events, Schedules │ │  • Multilingual Chat │ │  • FAO-56 Refill Bal │
-└──────────────────────┘ └──────────────────────┘ └──────────────────────┘
+```mermaid
+flowchart LR
+    Device[Sensor or manual reading] --> API[FastAPI]
+    UI[Next.js PWA] <--> API
+    API <--> DB[(PostgreSQL)]
+    API --> TS[(TimescaleDB telemetry)]
+    Weather[OpenWeatherMap and Tomorrow.io] --> API
+    API <--> ML[Model service and schedule optimizer]
+    API --> Alerts[Alert rules and delivery queue]
+    Alerts --> Providers[Web Push, SMS, email and Telegram]
+    API <--> Sarvam[Sarvam translation and speech]
 ```
 
----
+- `infosys/frontend` contains the Next.js application, service worker, app manifest, translation dictionaries and ECharts visualizations.
+- `infosys/backend` contains the FastAPI API, Supabase Auth integration, PostgreSQL migrations, telemetry outbox, alert worker, report exports and Sarvam integration.
+- `services/ml-irrigation` contains feature preparation, the Starlette model service, trained artifacts, benchmark results and schedule optimizer. The FastAPI application exposes the field-facing scheduling API.
+- `docs` and `reports/production_validation` contain deployment, API, benchmark and verification documentation.
 
-## 🚀 Key Modules & Capabilities
+## Run locally
 
-### 1. Go Backend (`infosys/api`)
-- **Engine**: Fiber v2 + `jackc/pgx/v5` connection pooling.
-- **Port**: `8004` (configurable via `.env`).
-- **Endpoints**:
-  - `GET /health`: Health status.
-  - `GET /api/v1/auth/me`: Authenticated user profile (Supabase JWT / dev mode).
-  - `GET /api/v1/dashboard/summary`: Summary metrics (total fields, average moisture, healthy fields, attention alerts).
-  - `GET /api/v1/dashboard/fields`: Live telemetry summaries per field (crop band, status, threshold low/high).
-  - `GET /api/v1/dashboard/alerts`: Active farm warnings and sensor delay alerts.
-  - `GET /api/v1/fields/`: Full field CRUD.
-  - `GET /api/v1/sensors/`: Telemetry probe readings.
-  - `GET /api/v1/irrigation/schedule/today`: Daily scheduled valve operations.
-  - `GET /api/v1/analytics/water-usage`: Historical and aggregated consumption analytics.
-  - `GET /api/v1/ml/models/status`: Active model metadata, metrics, and provenance.
-  - `POST /api/v1/ml/predict`: Direct simulation and 24h moisture inference with FAO-56 balance.
-  - `POST /api/v1/copilot/chat`: Multilingual LLM copilot with automated action generation.
+Use Docker with the Compose plugin. From the repository root, create a local configuration if one does not already exist.
 
-### 2. SvelteKit Frontend (`infosys/web`)
-- **Stack**: SvelteKit 2, Svelte 5 runes (`$state`, `$derived`), Tailwind CSS, Lucide icons, Apache ECharts.
-- **Port**: `5173` (proxies `/api/v1` to Go backend at `http://127.0.0.1:8004`).
-- **Features**:
-  - **Overview Dashboard**: Live field insight hero, 6 responsive KPI tiles, today's schedule, moisture area charts, and attention alerts.
-  - **Field Management**: Detailed telemetry per plot, threshold targets, soil and crop parameters.
-  - **Water Usage Reports**: Daily/weekly/monthly consumption trends, crop breakdown, and CSV data export.
-  - **Interactive Guidance**: FAO-56 calculated irrigation volume, duration, and explainable advice.
-  - **Verdant Agronomist Copilot**: Floating assistant supporting English, Hindi, and Kannada voice and text inputs with interactive execution cards (`ACCEPT_SCHEDULE`, `LOG_IRRIGATION`, `RECORD_READING`, `ML_PREDICTION`).
-
-### 3. Database (`Supabase PostgreSQL`)
-- **Connection**: `db.rftfsaxwxlqdayynmevw.supabase.co:5432/postgres`.
-- **Tables**: `profiles`, `fields`, `sensors`, `sensor_readings`, `weather_records`, `alerts`, `irrigation_events`, `irrigation_schedules`, `irrigation_predictions`, `field_irrigation_settings`, `farmer_irrigation_preferences`.
-- **Authentication**: Supabase JWT verification with automatic developer bypass for demo workflows.
-
-### 4. AI and multilingual chat
-
-- Verdant uses Gemini first and OpenRouter's free router as the hosted fallback.
-- If both providers are unavailable, Verdant can display the measured farm evidence.
-- Sarvam serves speech features. The independent chat smoke test is in `scripts/test_sarvam_chat.py`.
-
-### 5. Machine Learning Models
-- **Soil Moisture 24h Forecaster**:
-  - Random Forest Regressor trained on the Adamo et al. Mendeley Precision-Irrigation dataset (`DOI: 10.17632/c837v6p8ph.2`).
-  - Validation MAE: `1.52` (beats persistence baseline MAE `1.78`).
-  - Validation RMSE: `2.01`, $R^2$: `0.89`.
-  - Exported and embedded in Go (`internal/ml/artifacts/soil_moisture_horizon.json`) for pure Go execution with sub-millisecond latency and zero Python runtime dependency.
-- **FAO-56 Soil Water Balance**:
-  - Hargreaves-Samani reference evapotranspiration ($ET_0$).
-  - Effective rainfall calculation (USDA-SCS).
-  - Crop coefficient ($K_c$) root zone depletion:
-    $$\Delta \theta = D_{r,i-1} - (P - RO) - I + ET_c$$
-
----
-
-## ⚡ Quickstart
-
-### Prerequisites
-- **Go 1.22+**
-- **Node.js 20+** & npm
-
-### Start All Services (One Command)
 ```bash
-make dev
-# OR:
-./start.sh
+test -f .env || cp .env.example .env
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-### Individual Services
-```bash
-# Start Go backend on :8004
-make backend
+The sample configuration uses the Compose service name `timescaledb` for the primary database. For an app process running directly on the host, use `localhost:5433` instead. Keep provider keys and database secrets in your local environment or deployment secret store.
 
-# Start SvelteKit frontend on :5173
-make frontend
+| Component | Local address |
+| --- | --- |
+| PWA | <http://localhost:3000> |
+| FastAPI docs | <http://localhost:8004/docs> |
+| API readiness | <http://localhost:8004/api/v1/health/ready> |
+| ML health and model load | <http://localhost:8005/health> |
 
-# Check status of all components
-make status
-```
+Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` for browser sign-in with a test account. Set `OPENWEATHERMAP_API_KEY` for live weather. Weather and speech display unavailable states when their providers are unconfigured. To smoke-test the API with a disposable local database, start it with `APP_ENV=development` and `ENABLE_DEMO_LOGIN=true`, then request `/api/v1/auth/me` with the development bearer token `demo-token`. Keep demo login disabled on shared and hosted environments.
 
-### Verification & Testing
-```bash
-# Run unit tests across Go and SvelteKit
-make test
+## Verify and demonstrate
 
-# Run live API end-to-end integration tests (13 endpoints)
-make test-api
-```
+- In `infosys/frontend`, run `npm ci`, `npm run lint`, `npx --no-install tsc --noEmit`, `node --test checks/*.test.cjs`, and `npm run build`.
+- In `infosys/backend`, install `requirements.txt` in a Python 3.12 environment, then run `APP_ENV=development DATABASE_URL=sqlite:// NOTIFICATION_WORKER_ENABLED=false ML_SERVICE_URL=http://127.0.0.1:1 python -m pytest -q tests`. For PostgreSQL checks, use a disposable database and point `DATABASE_URL`, `TEST_DATABASE_URL`, and `TEST_POSTGRES_URL` at it.
+- In a separate Python 3.12 environment, install `services/ml-irrigation/requirements.txt` and `httpx==0.28.0`. From the repository root, run `APP_ENV=development ML_SERVICE_TOKEN=test-dev-token python -m unittest discover -s services/ml-irrigation -p 'test_*.py' -v`.
+- With Compose running, run `python test_stack.py` to validate the PWA assets, API proxy and model health. Set `VERDANT_TEST_TOKEN` to a test account token to include authenticated endpoints.
+- For the demo, sign in with a test farmer, register a field and a sensor, record a low-moisture reading, review weather and the irrigation recommendation, inspect the alert, and export the field report. Set a daily water budget and supply supported crop, usable sensor and current weather data to exercise the optimizer. Use a dedicated test account and clearly identify example data.
 
----
+The [CI workflow](.github/workflows/ci.yml) defines checks for pushes to `main` and `final-dockerized`. The [ML serving reference](docs/ai/ML_SERVING_API.md) covers prediction and scheduling endpoints. The [deployment guide](docs/cloud-deployment.md) and [deployment workflow](.github/workflows/deploy.yml) cover hosted configuration. Production Compose uses external PostgreSQL and requires `TIMESCALE_URL` for Timescale telemetry. The SSH workflow needs a deployment host and a public HTTPS origin. Run its staging job from the submission branch or its production job from `main`.
 
-## 📡 API Endpoints Reference
+## Model results and project scope
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Health check |
-| `GET` | `/api/v1/dashboard/summary` | Dashboard KPI counters & status counts |
-| `GET` | `/api/v1/dashboard/fields` | Per-field moisture summaries with thresholds |
-| `GET` | `/api/v1/dashboard/alerts` | Critical deficit and telemetry alerts |
-| `GET` | `/api/v1/fields/` | List all registered fields |
-| `POST` | `/api/v1/fields/` | Register new field |
-| `GET` | `/api/v1/sensors/` | Query sensor readings |
-| `POST` | `/api/v1/sensors/` | Log new moisture probe reading |
-| `GET` | `/api/v1/weather/current/:field_id` | Current live or demo weather |
-| `GET` | `/api/v1/irrigation/schedule/today` | Today's irrigation schedules |
-| `POST` | `/api/v1/irrigation/schedule/:id/accept` | Confirm irrigation schedule |
-| `POST` | `/api/v1/irrigation/schedule/:id/skip` | Skip scheduled cycle |
-| `POST` | `/api/v1/irrigation/events` | Record measured irrigation event |
-| `GET` | `/api/v1/analytics/water-usage` | Aggregated consumption series & crop breakdown |
-| `GET` | `/api/v1/ml/models/status` | Model training metadata & validation metrics |
-| `POST` | `/api/v1/ml/predict` | Run direct Random Forest 24h prediction |
-| `POST` | `/api/v1/copilot/chat` | AI Agronomist Copilot (Gemini / OpenRouter Free) |
+The recorded benchmark used 13,815 aligned samples across five zones from the 2025 Arnesano field trial. On the chronological holdout, Gradient Boosting reached **0.331 mm MAE** and **0.9068 R²** against estimated irrigation-demand targets. The moisture forecast retained persistence at **3.067 percentage points MAE**. The system converts predicted demand into litres, runtime and a suggested window, subject to rainfall, data quality and farm water-budget constraints. Water savings and crop-yield effects require field trials.
 
----
+The PWA uses a project service worker, project translation dictionaries and ECharts. The implementation covers the requested PWA, UI localization and chart workflows. The brief names `next-pwa`, `next-i18next` and Chart.js or Recharts. Model evaluation and dataset details are in the [benchmark](services/ml-irrigation/benchmark_report.json) and [data provenance](infosys/docs/DATA_PROVENANCE.md).
 
-## 🌐 Environment Variables
+## Submission verification
 
-In `infosys/api/.env`:
-```ini
-PORT=8004
-APP_NAME=Verdant
-APP_ENV=development
-DATABASE_URL=postgresql+psycopg2://postgres:YOUR_DB_PASSWORD@db.YOUR_PROJECT_REF.supabase.co:5432/postgres
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
-SUPABASE_JWT_SECRET=YOUR_SUPABASE_JWT_SECRET
-OPENWEATHERMAP_API_KEY=YOUR_OPENWEATHERMAP_API_KEY
-CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173
-```
+The 28 December local run passed 109 backend and vision tests against disposable PostgreSQL and three model-service tests. The two live email cases were skipped. The Next.js production build, type checking, lint, service worker and localization checks passed.
+
+An isolated four-service run passed a synthetic sensor-to-schedule-to-alert scenario, including the TimescaleDB mirror and both export formats. The optimizer capped the fixture at 12,000 L. On the same machine and fixture, the API proxy returned all 100 responses with five concurrent clients and all 200 with 20 clients. The 95th-percentile times were 92 ms and 175 ms respectively. These timings describe a short local test of four API routes.
+
+Chromium rendered the authenticated dashboard, reports and alerts at 390 px and 768 px. Firefox rendered those pages at 1,024 px. The Chromium dashboard loaded in about 24 seconds with a simulated 400 kbps download and 400 ms latency. This leaves cold-load performance on slow mobile connections as a pilot concern.
+
+The 28 December verification obtained live OpenWeatherMap observations and forecasts and valid Sarvam audio for one synthetic advisory in Hindi and Kannada. Tomorrow.io fallback still needs a provider key. Broader language review and hosted playback remain open.
+
+Live deployment sign-off requires an HTTPS URL and test account, Android Chrome Push with VAPID, Twilio delivery to an opted-in test handset, and SendGrid delivery from a verified sender to an authorized inbox. Resend is the default configured email route in the sample environment. Historical local results and limitations are recorded in the [regression report](docs/quality/FULL_REGRESSION_TEST_REPORT.md).

@@ -352,6 +352,15 @@ def test_data_mutation_mandatory_suite(db_session):
     res_dis = evaluate_field_alerts(db_session, field, now=now)
     assert any(s["reason"] == "prediction_status_disabled" for s in res_dis["skipped"])
 
+    # A forecast without calibrated confidence must not block observed-moisture alerts.
+    pred.status = "ok"
+    pred.confidence = None
+    r_ok.moisture_percentage = 19.0
+    db_session.commit()
+    result = evaluate_field_alerts(db_session, field, now=now)
+    assert {"alert_type": "predicted_moisture_low_24h", "reason": "low_confidence_prediction"} in result["skipped"]
+    assert db_session.query(AlertEvent).filter_by(field_id=field.id, alert_type="moisture_low").count() == 1
+
 
 def test_sendgrid_templates_config_mock_delivery_and_webhook(db_session, monkeypatch):
     # All 7 email templates render with Verdant branding and required context
